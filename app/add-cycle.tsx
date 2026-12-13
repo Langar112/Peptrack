@@ -22,6 +22,7 @@ import { useSettings } from '@/contexts/SettingsContext';
 import { DisclaimerModal } from '@/components/DisclaimerModal';
 import { CYCLE_COLORS, CYCLE_COLOR_FOREGROUND, type CycleColor } from '@/constants/colors';
 import { CALCULATOR_ENABLED } from '@/constants/features';
+import { notify } from '@/lib/confirm';
 import { findPeptide } from '@/constants/peptides';
 import { calculateDosage } from '@/services/dosageCalc';
 import { toLocalDateString, parseLocalDate } from '@/lib/schedule';
@@ -180,7 +181,7 @@ export default function AddCycleScreen() {
         }
       })
       .catch(() => {
-        if (active) Alert.alert('Error', 'Unable to load this cycle for editing.');
+        if (active) notify('Error', 'Unable to load this cycle for editing.');
       })
       .finally(() => {
         if (active) setIsLoadingExistingCycle(false);
@@ -266,7 +267,7 @@ export default function AddCycleScreen() {
     const err = validate();
     if (err) {
       setValidationError(err);
-      Alert.alert('Missing Information', err);
+      notify('Missing Information', err);
       return;
     }
 
@@ -311,7 +312,7 @@ export default function AddCycleScreen() {
       if (router.canGoBack()) router.back();
       else router.replace('/');
     } catch (err: any) {
-      Alert.alert('Error', err.message ?? 'Failed to save cycle. Please try again.');
+      notify('Error', err.message ?? 'Failed to save cycle. Please try again.');
     } finally {
       setIsSaving(false);
     }
@@ -365,7 +366,7 @@ export default function AddCycleScreen() {
           const err = validate();
           if (err) {
             setValidationError(err);
-            Alert.alert('Missing Information', err);
+            notify('Missing Information', err);
             return;
           }
           setValidationError(null);
@@ -636,7 +637,7 @@ export default function AddCycleScreen() {
           style={[s.saveButton, { backgroundColor: colors.primary }, isSaving && { opacity: 0.7 }]}
           onPress={() => {
             const err = validate();
-            if (err) { Alert.alert('Missing Information', err); return; }
+            if (err) { notify('Missing Information', err); return; }
             if (!disclaimerAccepted) { setShowDisclaimer(true); } else { setShowSummary(true); }
           }}
           disabled={isSaving}
@@ -739,7 +740,7 @@ export default function AddCycleScreen() {
           try {
             await updateSettings({ disclaimerAccepted: true });
           } catch {
-            Alert.alert('Could Not Save Acceptance', 'Please try again.');
+            notify('Could Not Save Acceptance', 'Please try again.');
             return;
           }
           setShowDisclaimer(false);
