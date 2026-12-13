@@ -19,7 +19,6 @@ export default function TabLayout() {
 
   return (
     <Tabs
-      initialRouteName="index"
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
@@ -53,21 +52,21 @@ export default function TabLayout() {
         name="cycles"
         options={{
           title: 'Cycle',
-          tabBarIcon: ({ color }) => <CycleIcon size={23} color={color} />,
+          tabBarIcon: ({ color }) => <CycleIcon size={23} color={color as string} />,
         }}
       />
       <Tabs.Screen
         name="index"
         options={{
           title: 'Calendar',
-          tabBarIcon: ({ color }) => <CalendarNumberIcon size={23} color={color} />,
+          tabBarIcon: ({ color }) => <CalendarNumberIcon size={23} color={color as string} />,
         }}
       />
       <Tabs.Screen
         name="journal"
         options={{
           title: 'Journal',
-          tabBarIcon: ({ color }) => <JournalIcon size={23} color={color} />,
+          tabBarIcon: ({ color }) => <JournalIcon size={23} color={color as string} />,
         }}
       />
     </Tabs>

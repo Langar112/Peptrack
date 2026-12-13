@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
-  InteractionManager,
   Modal,
   Platform,
   ScrollView,
@@ -53,6 +52,11 @@ function addDays(d: Date, n: number) {
   const r = new Date(d);
   r.setDate(r.getDate() + n);
   return r;
+}
+
+/** Let the modal finish closing before navigating (RN removed InteractionManager). */
+function afterModalClose(fn: () => void) {
+  setTimeout(fn, 300);
 }
 
 function isAllDay(scheduledAt: string): boolean {
@@ -121,7 +125,7 @@ export default function CalendarScreen() {
 
   const openEditCycle = useCallback((id: string) => {
     setEventModal(false);
-    InteractionManager.runAfterInteractions(() => {
+    afterModalClose(() => {
       router.push({ pathname: '/add-cycle', params: { editId: id } });
     });
   }, [router]);
@@ -573,7 +577,7 @@ export default function CalendarScreen() {
               </TouchableOpacity>
               <TouchableOpacity
                 style={s.linkRow}
-                onPress={() => { setEventModal(false); InteractionManager.runAfterInteractions(() => router.push(`/cycle/${selectedEvent.cycleId}`)); }}
+                onPress={() => { setEventModal(false); afterModalClose(() => router.push(`/cycle/${selectedEvent.cycleId}`)); }}
               >
                 <Feather name="info" size={16} color={colors.primary} />
                 <Text style={s.linkText}>View cycle, vial & notes</Text>
