@@ -18,6 +18,8 @@ import { api, type CycleWithRule } from '@/services/api';
 import { cancelCycleNotifications, scheduleCycleNotifications } from '@/services/notifications';
 import { getCycleColor } from '@/constants/colors';
 
+const TRACKING_ONLY = Platform.OS !== 'android';
+
 function formatDate(dateStr?: string | null): string {
   if (!dateStr) return 'Ongoing';
   return new Date(dateStr + 'T00:00:00').toLocaleDateString(undefined, {
@@ -186,7 +188,7 @@ export default function CycleDetailScreen() {
             )}
           </View>
           <Text style={s.dose}>{cycle.desiredDose} {cycle.doseUnit}</Text>
-          <Text style={s.doseLabel}>per injection · {parseFloat(cycle.calculatedSyringeUnits).toFixed(1)} units</Text>
+          <Text style={s.doseLabel}>{TRACKING_ONLY ? "User-recorded amount" : `per injection · ${parseFloat(cycle.calculatedSyringeUnits).toFixed(1)} units`}</Text>
         </View>
 
         {/* Info Grid */}
@@ -200,6 +202,7 @@ export default function CycleDetailScreen() {
           </View>
         </View>
 
+        {!TRACKING_ONLY && (
         <View style={s.section}>
           <Text style={s.sectionTitle}>Vial Information</Text>
           <View style={s.card}>
@@ -233,6 +236,8 @@ export default function CycleDetailScreen() {
             </View>
           </View>
         </View>
+
+        )}
 
         {/* Actions */}
         <View style={s.section}>

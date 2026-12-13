@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
+import { Platform,
   Modal,
   ScrollView,
   StyleSheet,
@@ -60,10 +60,9 @@ export function DisclaimerModal({ visible, onAccept, onDecline, readOnly = false
 
         {/* Body */}
         <ScrollView style={s.scroll} contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-          <Text style={[s.bodyHeading, { color: colors.foreground }]}>For Research & Educational Use Only</Text>
+          <Text style={[s.bodyHeading, { color: colors.foreground }]}>{Platform.OS === "android" ? "For Research & Educational Use Only" : "Personal record keeping only"}</Text>
           <Text style={[s.body, { color: colors.mutedForeground }]}>
-            PepTrack is designed as a research and educational tool to help users track
-            and log information about peptide compounds. It is{' '}
+            {Platform.OS === 'android' ? 'PepTrack is designed as a research and educational tool to help users track and log information about peptide compounds.' : 'PepTrack helps you record an existing schedule and personal observations. It does not calculate or recommend a dose, treatment, or preparation method.'} It is{' '}
             <Text style={{ fontFamily: 'Inter_700Bold', color: colors.foreground }}>
               not a medical application
             </Text>{' '}
@@ -101,8 +100,7 @@ export function DisclaimerModal({ visible, onAccept, onDecline, readOnly = false
                 {checked && <Feather name="check" size={12} color={colors.primaryForeground} />}
               </View>
               <Text style={[s.checkLabel, { color: colors.foreground }]}>
-                I understand this app is for research and educational purposes only, and I
-                accept full responsibility for my use of this information.
+                {Platform.OS === 'android' ? 'I understand this app is for research and educational purposes only, and I accept full responsibility for my use of this information.' : 'I understand that PepTrack is for personal record keeping only and does not replace professional medical advice.'}
               </Text>
             </TouchableOpacity>
           )}

@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { api, type JournalEntry, type CycleWithRule } from '@/services/api';
@@ -86,10 +86,12 @@ export default function JournalScreen() {
     } catch { } finally { setIsLoading(false); }
   }, [filterType, filterCycleId, search]);
 
-  useEffect(() => {
-    fetchEntries();
-    api.cycles.list().then(({ cycles }) => setCycles(cycles)).catch(() => {});
-  }, [fetchEntries]);
+  useFocusEffect(useCallback(() => {
+    void fetchEntries();
+    let active = true;
+    api.cycles.list().then(({ cycles }) => { if (active) setCycles(cycles); }).catch(() => {});
+    return () => { active = false; };
+  }, [fetchEntries]));
 
   const resetForm = () => {
     setEntryType('general_note');

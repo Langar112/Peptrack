@@ -205,8 +205,8 @@ export async function scheduleCycleNotifications(
     try {
       const id = await Notifications.scheduleNotificationAsync({
         content: {
-          title: '💉 Injection Time',
-          body: `${cycleName} — ${dose} (${units} units)`,
+          title: Platform.OS === 'android' ? '💉 Injection Time' : 'PepTrack reminder',
+          body: Platform.OS === 'android' ? `${cycleName} — ${dose} (${units} units)` : 'You have an entry in your personal log.',
           sound: true,
           data: { cycleId },
         },
@@ -245,4 +245,14 @@ export async function cancelCycleNotifications(cycleId: string): Promise<void> {
   );
   delete map[cycleId];
   await saveMap(map);
+}
+
+/** Remove this installation's scheduled tracking reminders after data deletion. */
+export async function cancelAllCycleNotifications(): Promise<void> {
+  const Notifications = await getNotifications();
+  const map = await loadMap();
+  if (Notifications) {
+    await Promise.all(Object.values(map).flat().map(id => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})));
+  }
+  await saveMap({});
 }

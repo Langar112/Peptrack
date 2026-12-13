@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import {
   Alert,
+  Linking,
+  Modal,
   Platform,
   ScrollView,
   StyleSheet,
@@ -24,6 +26,14 @@ export default function SettingsScreen() {
   const { user, updateUser, resetPrivateData } = useAuth();
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
   const [showDisclaimer, setShowDisclaimer] = useState(false);
+  const [legalPage, setLegalPage] = useState<'privacy' | 'terms' | null>(null);
+  const openLegal = async (page: 'privacy' | 'terms') => {
+    const url = page === 'privacy' ? process.env.EXPO_PUBLIC_PRIVACY_POLICY_URL : process.env.EXPO_PUBLIC_TERMS_URL;
+    if (url && /^https:\/\//i.test(url)) {
+      try { await Linking.openURL(url); return; } catch { /* show the in-app draft */ }
+    }
+    setLegalPage(page);
+  };
 
   const handleThemeChange = async (theme: string) => {
     if (!user) return;
@@ -55,7 +65,7 @@ export default function SettingsScreen() {
   const handleDeletePrivateData = () => {
     Alert.alert(
       'Delete All Data',
-      'This permanently deletes all cycles, injections, journal entries, and settings on this device. This cannot be undone.',
+      'This requests deletion of the cycles, injection records, journal entries, and settings associated with this private session from PepTrack’s server. It cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -91,10 +101,10 @@ export default function SettingsScreen() {
             <View style={s.dataInfo}>
               <View style={s.rowLeft}>
                 <Feather name="smartphone" size={18} color={colors.primary} />
-                <Text style={s.rowLabel}>Private to this device</Text>
+                <Text style={s.rowLabel}>Private session</Text>
               </View>
               <Text style={s.dataInfoText}>
-                Your cycles, injection history, and journal stay private to this installation. They cannot be recovered after uninstalling or moving to another device.
+                Your records are stored on PepTrack’s server and linked to a private session on this installation. No email or password is required for a new session. If you lose your session, you may be unable to recover your records.
               </Text>
             </View>
           </View>
@@ -153,7 +163,7 @@ export default function SettingsScreen() {
         </View>
 
         {/* Defaults */}
-        <View style={s.section}>
+        {Platform.OS === 'android' && <View style={s.section}>
           <Text style={s.sectionTitle}>Calculator Defaults</Text>
           <View style={s.card}>
             <View style={s.cardRow}>
@@ -176,7 +186,7 @@ export default function SettingsScreen() {
               </View>
             </View>
           </View>
-        </View>
+        </View>}
 
         {/* Legal */}
         <View style={s.section}>
@@ -193,14 +203,14 @@ export default function SettingsScreen() {
               </View>
               <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
-            <TouchableOpacity style={s.cardRow}>
+            <TouchableOpacity style={s.cardRow} onPress={() => void openLegal("privacy")} accessibilityRole="button">
               <View style={s.rowLeft}>
                 <Feather name="lock" size={18} color={colors.mutedForeground} />
                 <Text style={s.rowLabel}>Privacy Policy</Text>
               </View>
               <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
             </TouchableOpacity>
-            <TouchableOpacity style={[s.cardRow, { borderBottomWidth: 0 }]}>
+            <TouchableOpacity style={[s.cardRow, { borderBottomWidth: 0 }]} onPress={() => void openLegal("terms")} accessibilityRole="button">
               <View style={s.rowLeft}>
                 <Feather name="file-text" size={18} color={colors.mutedForeground} />
                 <Text style={s.rowLabel}>Terms of Use</Text>
@@ -213,7 +223,7 @@ export default function SettingsScreen() {
         {/* Disclaimer */}
         <View style={[s.disclaimerBox, { marginHorizontal: 20 }]}>
           <Text style={s.disclaimerText}>
-            For informational tracking and mathematical calculation only. This app does not provide medical advice, recommend dosages, diagnose conditions, or replace a licensed healthcare professional.
+            {Platform.OS === 'android' ? 'For informational tracking and mathematical calculation only.' : 'For personal tracking and record keeping only.'} This app does not provide medical advice, recommend dosages, diagnose conditions, or replace a licensed healthcare professional.
           </Text>
         </View>
 
@@ -223,6 +233,20 @@ export default function SettingsScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+
+      <Modal visible={legalPage !== null} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setLegalPage(null)}>
+        <View style={[s.container, { paddingTop: 24 }]}>
+          <View style={s.header}>
+            <TouchableOpacity onPress={() => setLegalPage(null)} accessibilityRole="button" accessibilityLabel="Close legal information"><Feather name="x" size={22} color={colors.foreground} /></TouchableOpacity>
+            <Text style={s.headerTitle}>{legalPage === 'privacy' ? 'Privacy information' : 'Terms information'}</Text>
+            <View style={{ width: 22 }} />
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 20, gap: 16 }}>
+            <Text style={{ color: colors.warning, fontSize: 14, fontFamily: 'Inter_600SemiBold' }}>Prototype notice — final published policy and terms pending.</Text>
+            <Text style={{ color: colors.foreground, fontSize: 15, lineHeight: 24, fontFamily: 'Inter_400Regular' }}>{legalPage === 'privacy' ? 'The current prototype sends your tracking records and settings to the PepTrack API, where they are stored in a database linked to an anonymous session. The session credential is stored on your installation. Losing that credential can prevent access to your history. You can request deletion of your session and associated records using Delete All Data. Local notifications may be scheduled on your device. The final privacy policy must identify the operator, contact, retention, hosting and data practices before distribution.' : 'PepTrack is intended to record information you enter. It is not a substitute for professional medical care and does not establish a treatment plan. Follow your qualified healthcare professional’s instructions. This is a development prototype, not a finalized legal agreement.'}</Text>
+          </ScrollView>
+        </View>
+      </Modal>
 
       <DisclaimerModal
         visible={showDisclaimer}
