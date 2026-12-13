@@ -2,6 +2,7 @@ import React from 'react';
 import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { BlurView } from 'expo-blur';
+import { Feather } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalculatorIcon, CalendarNumberIcon, JournalIcon } from '@/components/TabIcons';
@@ -48,8 +49,8 @@ export default function TabLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Calculator',
-          tabBarIcon: ({ color }) => <CalculatorIcon size={23} color={color} />,
+          title: Platform.OS === 'android' ? 'Calculator' : 'Today',
+          tabBarIcon: ({ color }) => Platform.OS === 'android' ? <CalculatorIcon size={23} color={color} /> : <Feather name="home" size={23} color={color} />,
         }}
       />
       <Tabs.Screen

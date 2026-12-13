@@ -20,11 +20,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useColors } from '@/hooks/useColors';
 import { api, type CreateCycleInput } from '@/services/api';
 import { useAuth } from '@/contexts/AuthContext';
-import { scheduleCycleNotifications, cancelCycleNotifications } from '@/services/notifications';
+import { scheduleCycleNotifications, cancelCycleNotifications, requestNotificationPermissions } from '@/services/notifications';
 import { DisclaimerModal } from '@/components/DisclaimerModal';
 import { CYCLE_COLORS, CYCLE_COLOR_FOREGROUND, type CycleColor } from '@/constants/colors';
 
-const disclaimerKey = (userId: string) => `@peptidepro:disclaimer_accepted:${userId}`;
+const TRACKING_ONLY = Platform.OS !== 'android';
+const disclaimerKey = (userId: string) => `@peptidepro:disclaimer_accepted:${userId}${TRACKING_ONLY ? ':tracking-v1' : ''}`;
 
 const DAY_OPTIONS = [
   { label: 'Mo', value: 'monday' },
@@ -48,14 +49,21 @@ const EVENLY_SPACED: Record<number, string[]> = {
 
 type FrequencyType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
 
-function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+function localISO(d: Date): string {
+  return [String(d.getFullYear()).padStart(4,'0'), String(d.getMonth()+1).padStart(2,'0'), String(d.getDate()).padStart(2,'0')].join('-');
+}
+function todayISO(): string { return localISO(new Date()); }
+function validDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(value + 'T00:00:00');
+  return Number.isFinite(d.getTime()) && localISO(d) === value;
 }
 
 function addWeeks(dateStr: string, weeks: number): string {
+  if (!validDate(dateStr) || !Number.isSafeInteger(weeks) || weeks < 1 || weeks > 520) return '';
   const d = new Date(dateStr + 'T00:00:00');
   d.setDate(d.getDate() + weeks * 7);
-  return d.toISOString().slice(0, 10);
+  return localISO(d);
 }
 
 export default function AddCycleScreen() {
@@ -72,29 +80,29 @@ export default function AddCycleScreen() {
   const topPad = Platform.OS === 'web' ? 20 : insets.top;
 
   // Compound fields
-  const [peptideName, setPeptideName] = useState(params.prefillPeptide ?? '');
-  const [vialAmount, setVialAmount] = useState(params.prefillVialAmount ?? '');
+  const [peptideName, setPeptideName] = useState(TRACKING_ONLY ? '' : params.prefillPeptide ?? '');
+  const [vialAmount, setVialAmount] = useState(TRACKING_ONLY ? '' : params.prefillVialAmount ?? '');
   const [vialUnit, setVialUnit] = useState(params.prefillVialUnit ?? 'mg');
-  const [bacWater, setBacWater] = useState(params.prefillBacWater ?? '');
-  const [desiredDose, setDesiredDose] = useState(params.prefillDose ?? '');
-  const [doseUnit, setDoseUnit] = useState(params.prefillDoseUnit ?? 'mcg');
-  const [calculatedVolumeMl, setCalculatedVolumeMl] = useState(params.prefillVolumeMl ?? '');
-  const [calculatedSyringeUnits, setCalculatedSyringeUnits] = useState(params.prefillSyringeUnits ?? '');
+  const [bacWater, setBacWater] = useState(TRACKING_ONLY ? '' : params.prefillBacWater ?? '');
+  const [desiredDose, setDesiredDose] = useState(TRACKING_ONLY ? '' : params.prefillDose ?? '');
+  const [doseUnit, setDoseUnit] = useState(TRACKING_ONLY ? 'mg' : params.prefillDoseUnit ?? 'mcg');
+  const [calculatedVolumeMl, setCalculatedVolumeMl] = useState(TRACKING_ONLY ? '' : params.prefillVolumeMl ?? '');
+  const [calculatedSyringeUnits, setCalculatedSyringeUnits] = useState(TRACKING_ONLY ? '' : params.prefillSyringeUnits ?? '');
   const [syringeSize, setSyringeSize] = useState(params.prefillSyringeSize ?? '1.0');
 
   // Cycle info
   const [cycleName, setCycleName] = useState('');
   const [cycleColor, setCycleColor] = useState<CycleColor>('teal');
   const [startDate, setStartDate] = useState(todayISO());
-  const [durationType, setDurationType] = useState<'weeks' | 'date' | 'ongoing'>('weeks');
-  const [durationWeeks, setDurationWeeks] = useState('8');
+  const [durationType, setDurationType] = useState<'weeks' | 'date' | 'ongoing' | ''>(TRACKING_ONLY ? '' : 'weeks');
+  const [durationWeeks, setDurationWeeks] = useState(TRACKING_ONLY ? '' : '8');
   const [endDate, setEndDate] = useState('');
 
   // Schedule
-  const [freqType, setFreqType] = useState<FrequencyType>('daily');
+  const [freqType, setFreqType] = useState<FrequencyType | ''>(TRACKING_ONLY ? '' : 'daily');
   const [selectedDays, setSelectedDays] = useState<string[]>([]);
-  const [timesPerWeek, setTimesPerWeek] = useState('3');
-  const [intervalDays, setIntervalDays] = useState('2');
+  const [timesPerWeek, setTimesPerWeek] = useState(TRACKING_ONLY ? '' : '3');
+  const [intervalDays, setIntervalDays] = useState(TRACKING_ONLY ? '' : '2');
   const [injectionTimes, setInjectionTimes] = useState<string[]>(['any']);
 
   const [isSaving, setIsSaving] = useState(false);
@@ -213,11 +221,15 @@ export default function AddCycleScreen() {
 
   const validate = (): string | null => {
     if (!peptideName.trim()) return 'Enter the peptide or compound name.';
-    const dose = Number.parseFloat(desiredDose);
+    const dose = desiredDose.trim() === '' ? NaN : Number(desiredDose);
     if (!Number.isFinite(dose) || dose <= 0) {
-      return 'Enter a valid desired dose before saving this cycle.';
+      return TRACKING_ONLY ? 'Enter the amount from your existing instructions.' : 'Enter a valid desired dose before saving this cycle.';
     }
-    if (!freqType) return 'Select an injection frequency before saving this cycle.';
+    if (!validDate(startDate)) return 'Enter a valid start date (YYYY-MM-DD).';
+    if (!durationType) return 'Select the duration of your existing schedule.';
+    if (durationType === 'weeks' && (!Number.isInteger(Number(durationWeeks)) || Number(durationWeeks) < 1 || Number(durationWeeks) > 520)) return 'Enter a whole number of weeks (1–520).';
+    if (durationType === 'date' && (!validDate(endDate) || endDate < startDate)) return 'Enter a valid end date on or after the start date.';
+    if (!freqType) return 'Select a frequency from your existing schedule.';
     if ((freqType === 'specific_days' || freqType === 'times_per_week') && selectedDays.length === 0) {
       return 'Select at least one injection day before saving this cycle.';
     }
@@ -252,7 +264,7 @@ export default function AddCycleScreen() {
     ];
 
     for (const field of optionalNumbers) {
-      if (!field.value.trim()) continue;
+      if (TRACKING_ONLY || !field.value.trim()) continue;
       const value = Number.parseFloat(field.value);
       if (!Number.isFinite(value) || value < 0) {
         return `Enter a valid ${field.label} before saving this cycle.`;
@@ -282,14 +294,13 @@ export default function AddCycleScreen() {
         customCompoundName: peptideName.trim(),
         cycleName: params.editId ? cycleName.trim() || null : cycleName.trim() || undefined,
         color: cycleColor,
-        vialAmount: optionalNumber(vialAmount),
-        vialUnit,
-        bacWaterMl: optionalNumber(bacWater),
-        desiredDose: Number.parseFloat(desiredDose),
+        ...(TRACKING_ONLY ? {} : {
+          vialAmount: optionalNumber(vialAmount), vialUnit, bacWaterMl: optionalNumber(bacWater),
+          calculatedVolumeMl: optionalNumber(calculatedVolumeMl), calculatedSyringeUnits: optionalNumber(calculatedSyringeUnits),
+          syringeCapacityMl: Number.parseFloat(syringeSize) || 1.0,
+        }),
+        desiredDose: Number(desiredDose),
         doseUnit,
-        calculatedVolumeMl: optionalNumber(calculatedVolumeMl),
-        calculatedSyringeUnits: optionalNumber(calculatedSyringeUnits),
-        syringeCapacityMl: Number.parseFloat(syringeSize) || 1.0,
         startDate,
         endDate: durationType === 'ongoing' ? null : computedEndDate || null,
         durationWeeks: durationType === 'weeks' ? computedDurationWeeks : null,
@@ -321,7 +332,9 @@ export default function AddCycleScreen() {
           from: now.toISOString(),
           to: monthOut.toISOString(),
         });
-        await scheduleCycleNotifications(savedCycleId, savedCycleName, events);
+        if (!TRACKING_ONLY || await requestNotificationPermissions()) {
+          await scheduleCycleNotifications(savedCycleId, savedCycleName, events);
+        }
       } catch {
         // Non-fatal — notifications are best-effort
       }
@@ -337,7 +350,7 @@ export default function AddCycleScreen() {
 
   const buildScheduleRule = () => {
     const base = {
-      timezone: user?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC',
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? user?.timezone ?? 'UTC',
       injectionTimes,
     };
     if (freqType === 'daily') return { ...base, frequencyType: 'daily' };
@@ -407,12 +420,14 @@ export default function AddCycleScreen() {
 
         {/* ── Compound Info ── */}
         <Text style={s.sectionHeader}>Compound</Text>
+        {TRACKING_ONLY && <Text style={s.helper}>Enter information from your existing instructions. PepTrack records your choices and does not generate treatment plans.</Text>}
 
         <View style={s.field}>
           <Text style={s.label}>Peptide / Compound Name *</Text>
-          <TextInput style={s.input} value={peptideName} onChangeText={setPeptideName} placeholder="e.g. BPC-157" placeholderTextColor={colors.mutedForeground} autoCapitalize="words" />
+          <TextInput style={s.input} value={peptideName} onChangeText={setPeptideName} placeholder={TRACKING_ONLY ? "Enter your compound name" : "e.g. BPC-157"} placeholderTextColor={colors.mutedForeground} autoCapitalize="words" />
         </View>
 
+        {!TRACKING_ONLY && <>
         <View style={s.field}>
           <Text style={s.label}>Vial Amount</Text>
           <View style={s.inputRow}>
@@ -429,10 +444,12 @@ export default function AddCycleScreen() {
           <TextInput style={s.input} value={bacWater} onChangeText={setBacWater} placeholder="e.g. 2" placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" />
         </View>
 
+        </>}
+
         <View style={s.field}>
-          <Text style={s.label}>Desired Dose *</Text>
+          <Text style={s.label}>{TRACKING_ONLY ? "Amount from your existing instructions *" : "Desired Dose *"}</Text>
           <View style={s.inputRow}>
-            <TextInput style={[s.input, { flex: 1 }]} value={desiredDose} onChangeText={setDesiredDose} placeholder="e.g. 250" placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" />
+            <TextInput style={[s.input, { flex: 1 }]} value={desiredDose} onChangeText={setDesiredDose} placeholder={TRACKING_ONLY ? "Enter amount" : "e.g. 250"} placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" />
             <TouchableOpacity style={s.unitPill} onPress={() => setUnitDropdown('dose')}>
               <Text style={s.unitPillText}>{doseUnit}</Text>
               <Feather name="chevron-down" size={12} color={colors.primary} style={{ marginLeft: 2 }} />
@@ -440,6 +457,7 @@ export default function AddCycleScreen() {
           </View>
         </View>
 
+        {!TRACKING_ONLY && <>
         <View style={s.row}>
           <View style={[s.field, { flex: 1, marginRight: 8 }]}>
           <Text style={s.label}>Volume (mL)</Text>
@@ -451,12 +469,14 @@ export default function AddCycleScreen() {
           </View>
         </View>
 
+        </>}
+
         {/* ── Cycle Info ── */}
         <Text style={s.sectionHeader}>Cycle</Text>
 
         <View style={s.field}>
           <Text style={s.label}>Cycle Name (optional)</Text>
-          <TextInput style={s.input} value={cycleName} onChangeText={setCycleName} placeholder="e.g. Spring Protocol" placeholderTextColor={colors.mutedForeground} />
+          <TextInput style={s.input} value={cycleName} onChangeText={setCycleName} placeholder={TRACKING_ONLY ? "Optional label" : "e.g. Spring Protocol"} placeholderTextColor={colors.mutedForeground} />
         </View>
 
         <View style={s.field}>
@@ -562,7 +582,7 @@ export default function AddCycleScreen() {
                   style={[s.input, { marginBottom: 12 }]}
                   value={timesPerWeek}
                   onChangeText={setTimesPerWeek}
-                  placeholder="e.g. 3"
+                  placeholder={TRACKING_ONLY ? "Enter count" : "e.g. 3"}
                   placeholderTextColor={colors.mutedForeground}
                   keyboardType="number-pad"
                 />
@@ -580,10 +600,12 @@ export default function AddCycleScreen() {
                 </TouchableOpacity>
               ))}
             </View>
+            {!TRACKING_ONLY && (
             <TouchableOpacity style={s.distributeBtn} onPress={handleEvenlydistribute}>
               <Feather name="shuffle" size={14} color={colors.primary} />
               <Text style={s.distributeBtnText}>Evenly distribute</Text>
             </TouchableOpacity>
+            )}
           </View>
         )}
 
@@ -594,7 +616,7 @@ export default function AddCycleScreen() {
               style={s.input}
               value={intervalDays}
               onChangeText={setIntervalDays}
-              placeholder="e.g. 2"
+              placeholder={TRACKING_ONLY ? "Enter interval" : "e.g. 2"}
               placeholderTextColor={colors.mutedForeground}
               keyboardType="number-pad"
             />
@@ -696,7 +718,8 @@ export default function AddCycleScreen() {
           <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }}>
             {[
               { label: 'Compound', value: peptideName },
-              { label: 'Dose', value: `${desiredDose} ${doseUnit}` },
+              { label: TRACKING_ONLY ? 'Recorded amount' : 'Dose', value: `${desiredDose} ${doseUnit}` },
+              ...(TRACKING_ONLY ? [] : [
               { label: 'Syringe Units', value: calculatedSyringeUnits ? `${parseFloat(calculatedSyringeUnits).toFixed(1)} units` : '—' },
                {
                  label: 'Vial',
@@ -704,6 +727,7 @@ export default function AddCycleScreen() {
                    ? `${vialAmount || '—'} ${vialUnit} / ${bacWater || '—'} mL BAC water`
                    : 'Not provided',
                },
+              ]),
               { label: 'Start Date', value: startDate },
               { label: 'End Date', value: durationType === 'ongoing' ? 'Ongoing' : computedEndDate ?? '—' },
               { label: 'Schedule', value: freqType === 'daily' ? 'Every day' : freqType === 'specific_days' ? selectedDays.join(', ') : freqType === 'times_per_week' ? `${timesPerWeek}x/week (${selectedDays.join(', ')})` : `Every ${intervalDays} days` },

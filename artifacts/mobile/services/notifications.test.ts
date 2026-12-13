@@ -293,6 +293,9 @@ describe('iOS Expo Go (executionEnvironment = "storeClient", platform = ios)', (
     await scheduleCycleNotifications('cycle-ios', 'iOS Cycle', [futureEvent()]);
 
     expect(mockScheduleNotificationAsync).toHaveBeenCalledOnce();
+    expect(mockScheduleNotificationAsync.mock.calls[0][0]).toMatchObject({ content: { title: 'PepTrack reminder', body: 'You have an entry in your personal log.', data: { cycleId: 'cycle-ios' } } });
+    expect(JSON.stringify(mockScheduleNotificationAsync.mock.calls[0][0])).not.toContain('250 mcg');
+    expect(JSON.stringify(mockScheduleNotificationAsync.mock.calls[0][0])).not.toContain('iOS Cycle');
   });
 });
 

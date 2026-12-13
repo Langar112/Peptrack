@@ -1,7 +1,7 @@
 /**
  * Mobile web smoke check.
  *
- * Loads the web entry point and each of the three main tab routes (Calculator,
+ * Loads the web entry point and each of the three main tab routes (Today,
  * Calendar, Journal). Exits non-zero if any route returns a non-success HTTP
  * response or if the JS bundle is a Metro error envelope rather than valid
  * application code.

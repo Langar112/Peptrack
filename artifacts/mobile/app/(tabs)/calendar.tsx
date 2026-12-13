@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -15,7 +15,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { api, type InjectionEvent, type CycleWithRule } from '@/services/api';
@@ -23,6 +23,7 @@ import { cancelCycleNotifications } from '@/services/notifications';
 import { getCycleColor } from '@/constants/colors';
 import { CycleIcon, TrashIcon } from '@/components/TabIcons';
 
+const TRACKING_ONLY = Platform.OS !== 'android';
 const DAY_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
   'July', 'August', 'September', 'October', 'November', 'December'];
@@ -161,11 +162,7 @@ export default function CalendarScreen() {
         fromDate = startOfWeek(currentDate);
         toDate = addDays(fromDate, 6);
       }
-      // Fetch wider range for context
-      const wider = new Date(fromDate);
-      wider.setMonth(wider.getMonth() - 1);
-      const widerTo = new Date(toDate);
-      widerTo.setMonth(widerTo.getMonth() + 2);
+      toDate.setHours(23, 59, 59, 999);
 
       const [evRes, cyRes] = await Promise.all([
         api.injectionEvents.list({ from: fromDate.toISOString(), to: toDate.toISOString() }),
@@ -180,7 +177,7 @@ export default function CalendarScreen() {
     }
   }, [currentDate, viewMode]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useFocusEffect(useCallback(() => { void fetchData(); }, [fetchData]));
 
   const eventsOnDay = useCallback((date: Date) => {
     return events.filter((e) => isSameDay(new Date(e.scheduledAt), date));
@@ -475,8 +472,8 @@ export default function CalendarScreen() {
               {/* Info rows */}
               <View style={s.infoGrid}>
                 <InfoRow label="Compound" value={selectedEvent.cycleName || selectedEvent.customCompoundName || 'Unknown'} colors={colors} />
-                <InfoRow label="Planned Dose" value={`${selectedEvent.plannedDose} ${selectedEvent.plannedDoseUnit}`} colors={colors} />
-                <InfoRow label="Syringe Units" value={`${parseFloat(selectedEvent.plannedSyringeUnits).toFixed(1)} units`} colors={colors} />
+                <InfoRow label={TRACKING_ONLY ? "Recorded amount" : "Planned Dose"} value={`${selectedEvent.plannedDose} ${selectedEvent.plannedDoseUnit}`} colors={colors} />
+                {!TRACKING_ONLY && <InfoRow label="Syringe Units" value={`${parseFloat(selectedEvent.plannedSyringeUnits).toFixed(1)} units`} colors={colors} />}
                 <InfoRow label="Scheduled" value={new Date(selectedEvent.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: selectedEvent.scheduledAt.includes('T00:00:00') ? undefined : 'short' })} colors={colors} />
                 {selectedEvent.cycleStartDate && (
                   <InfoRow label="Cycle Week" value={`Week ${weekOfCycle(selectedEvent.scheduledAt, selectedEvent.cycleStartDate)}`} colors={colors} />
@@ -575,7 +572,7 @@ export default function CalendarScreen() {
                         <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 2 }}>
                           {c.desiredDose} {c.doseUnit} · {c.durationWeeks ? `Week ${weekNum} of ${c.durationWeeks}` : `Week ${Math.max(weekNum, 1)}`}
                         </Text>
-                        {c.vialTracking && (
+                        {!TRACKING_ONLY && c.vialTracking && (
                           <Text style={{ fontSize: 12, fontFamily: 'Inter_600SemiBold', color: c.vialTracking.remainingDoses <= 2 ? colors.warning : colors.primary, marginTop: 4 }}>
                             {c.vialTracking.remainingDoses} {c.vialTracking.remainingDoses === 1 ? 'dose' : 'doses'} left in vial
                           </Text>
@@ -640,7 +637,7 @@ function EventDetailRow({ event, colors, compact = false }: { event: InjectionEv
       <View style={{ flex: 1 }}>
         <Text style={{ fontSize: compact ? 13 : 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{name}</Text>
         <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-          {event.plannedDose} {event.plannedDoseUnit} · {parseFloat(event.plannedSyringeUnits).toFixed(1)}u{t ? ` · ${t}` : ''}
+          {event.plannedDose} {event.plannedDoseUnit}{!TRACKING_ONLY ? ` · ${parseFloat(event.plannedSyringeUnits).toFixed(1)}u` : ''}{t ? ` · ${t}` : ''}
         </Text>
         {!compact && (
           <View style={{ alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: status + '20' }}>

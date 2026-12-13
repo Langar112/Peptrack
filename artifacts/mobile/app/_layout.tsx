@@ -111,7 +111,7 @@ export default function RootLayout() {
 
   useEffect(() => {
     // Request notification permission once on startup (no-op on web)
-    requestNotificationPermissions();
+    if (Platform.OS === 'android') void requestNotificationPermissions().catch(() => {});
   }, []);
 
   useEffect(() => {

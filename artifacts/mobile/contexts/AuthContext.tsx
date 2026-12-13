@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { api, getToken, setToken, clearToken, type User } from '@/services/api';
 import { restoreOrCreatePrivateSession } from '@/services/privateSession';
+import { cancelAllCycleNotifications } from '@/services/notifications';
 
 interface AuthContextType {
   user: User | null;
@@ -45,6 +46,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const resetPrivateData = useCallback(async () => {
     await api.auth.deletePrivateData();
+    await cancelAllCycleNotifications().catch(() => {});
     await clearToken();
     setUser(null);
     await startSession();

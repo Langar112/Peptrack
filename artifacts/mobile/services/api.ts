@@ -260,13 +260,13 @@ export interface CreateCycleInput {
   customCompoundName?: string;
   cycleName?: string | null;
   color?: string;
-  vialAmount: number;
-  vialUnit: string;
-  bacWaterMl: number;
+  vialAmount?: number;
+  vialUnit?: string;
+  bacWaterMl?: number;
   desiredDose: number;
   doseUnit: string;
-  calculatedVolumeMl: number;
-  calculatedSyringeUnits: number;
+  calculatedVolumeMl?: number;
+  calculatedSyringeUnits?: number;
   syringeCapacityMl?: number;
   startDate: string;
   endDate?: string | null;
