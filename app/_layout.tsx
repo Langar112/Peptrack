@@ -98,7 +98,7 @@ export default function RootLayout() {
     const registerResponseListener = async () => {
       subscription = await addNotificationResponseReceivedListener((response) => {
         if (!isMounted) return;
-        routeNotificationResponse(response, (route) => router.push(route));
+        routeNotificationResponse(response, (route) => router.navigate(route));
       });
 
       // The lazy native module may resolve after this layout unmounts.

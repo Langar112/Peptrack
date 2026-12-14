@@ -22,7 +22,12 @@ type NotificationResponseListener = Parameters<
   NotificationsModule['addNotificationResponseReceivedListener']
 >[0];
 export type NotificationResponse = Parameters<NotificationResponseListener>[0];
-export type CycleRoute = `/cycle/${string}`;
+/** Every reminder opens Today, on the day of the dose it's about. */
+export type TodayRoute = '/' | `/?day=${string}`;
+
+function localDay(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
 
 /**
  * Expo Go on Android removed remote push notification support in SDK 53.
@@ -125,28 +130,24 @@ export async function addNotificationResponseReceivedListener(
 }
 
 /**
- * Convert a notification response into the matching cycle route.
- * Non-cycle notifications are intentionally ignored.
+ * Where a tapped reminder should open: Today, on the dose's day when it has one.
+ * Notifications from other apps (no PepTrack data) are ignored.
  */
-export function getCycleRouteFromNotificationResponse(
+export function getTodayRouteFromNotificationResponse(
   response: NotificationResponse,
-): CycleRoute | null {
-  const cycleId = response.notification.request.content.data?.cycleId;
-  return typeof cycleId === 'string' && cycleId.length > 0
-    ? `/cycle/${cycleId}`
-    : null;
+): TodayRoute | null {
+  const data = response.notification.request.content.data ?? {};
+  const day = data.day;
+  if (typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day)) return `/?day=${day}`;
+  return typeof data.cycleId === 'string' && data.cycleId.length > 0 ? '/' : null;
 }
 
-/**
- * Route a notification response when it contains a cycle ID.
- * Kept separate from the router so the notification behavior can be tested
- * without mounting the full Expo Router layout.
- */
+/** Kept separate from the router so tap behavior can be tested without mounting the layout. */
 export function routeNotificationResponse(
   response: NotificationResponse,
-  navigate: (route: CycleRoute) => void,
+  navigate: (route: TodayRoute) => void,
 ): void {
-  const route = getCycleRouteFromNotificationResponse(response);
+  const route = getTodayRouteFromNotificationResponse(response);
   if (route) navigate(route);
 }
 
@@ -217,7 +218,7 @@ export async function scheduleCycleNotifications(
           title: '💉 Injection Time',
           body: `${cycleName} — ${dose}${units}`,
           sound: true,
-          data: { cycleId },
+          data: { cycleId, day: localDay(triggerDate) },
         },
         trigger: {
           type: Notifications.SchedulableTriggerInputTypes.DATE,
@@ -332,7 +333,7 @@ export async function scheduleLowSupplyAlerts(
     if (when <= now) continue;
     try {
       const id = await Notifications.scheduleNotificationAsync({
-        content: { ...lowSupplyMessage(a.kind, cycleName), sound: true, data: { cycleId } },
+        content: { ...lowSupplyMessage(a.kind, cycleName), sound: true, data: { cycleId, day: localDay(when) } },
         trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
       });
       ids.push(id);

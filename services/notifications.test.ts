@@ -149,6 +149,10 @@ describe('Android EAS build (executionEnvironment = "bare")', () => {
     expect(content.body).toContain('Test Cycle');
     expect(content.body).toContain('250 mcg');
     expect(content.data).toMatchObject({ cycleId: 'cycle-1' });
+    // Tapping it opens Today on the dose's own (local) day
+    const d = new Date(event.scheduledAt);
+    const localDay = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    expect((content.data as { day?: string }).day).toBe(localDay);
     expect(content.sound).toBe(true);
   });
 
@@ -350,7 +354,7 @@ describe('requestNotificationPermissions on Android EAS build', () => {
 // ═════════════════════════════════════════════════════════════════════════════
 
 describe('notification response routing', () => {
-  it('registers a listener and routes a dose reminder to its cycle', async () => {
+  it('registers a listener and opens Today on the dose day', async () => {
     const {
       addNotificationResponseReceivedListener,
       routeNotificationResponse,
@@ -375,16 +379,26 @@ describe('notification response routing', () => {
       notification: {
         request: {
           content: {
-            data: { cycleId: 'cycle-42' },
+            data: { cycleId: 'cycle-42', day: '2026-12-15' },
           },
         },
       },
     } as unknown as Parameters<typeof routeNotificationResponse>[0]);
 
-    expect(navigate).toHaveBeenCalledWith('/cycle/cycle-42');
+    expect(navigate).toHaveBeenCalledWith('/?day=2026-12-15');
   });
 
-  it('ignores responses without a cycle ID', async () => {
+  it('opens Today (no specific day) for reminders without a dose date, like reorder', async () => {
+    const { routeNotificationResponse } = await importNotifications({ platformOS: 'android', executionEnvironment: 'bare' });
+    const navigate = vi.fn();
+    routeNotificationResponse(
+      { notification: { request: { content: { data: { cycleId: 'cycle-42' } } } } } as unknown as Parameters<typeof routeNotificationResponse>[0],
+      navigate,
+    );
+    expect(navigate).toHaveBeenCalledWith('/');
+  });
+
+  it('ignores notifications that are not from PepTrack', async () => {
     const { routeNotificationResponse } = await importNotifications({
       platformOS: 'android',
       executionEnvironment: 'bare',

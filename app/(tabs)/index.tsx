@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { useSettings } from '@/contexts/SettingsContext';
@@ -69,6 +69,14 @@ export default function TodayScreen() {
   const [anyLogged, setAnyLogged] = useState(false);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState(() => startOfDay(new Date()));
+  // A tapped reminder opens Today on that dose's day (?day=YYYY-MM-DD).
+  const { day } = useLocalSearchParams<{ day?: string }>();
+  useEffect(() => {
+    if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
+    const d = new Date(day + 'T00:00:00');
+    if (!Number.isNaN(d.getTime())) setSelected(startOfDay(d));
+    router.setParams({ day: undefined });
+  }, [day]);
   const [siteFor, setSiteFor] = useState<Ev | null>(null);
   const [site, setSite] = useState<string>(INJECTION_SITES[0]);
   const [suggested, setSuggested] = useState<string>(INJECTION_SITES[0]);
