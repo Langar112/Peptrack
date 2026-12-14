@@ -688,6 +688,30 @@ export async function undoEvent(id: string) {
   });
 }
 
+/**
+ * The user's own setup from their most recent cycle of this peptide (matched by
+ * preset id, else by name). Pre-fills a new cycle with what THEY used before —
+ * the app never suggests doses of its own.
+ */
+export async function lastSetupFor(peptideId?: string | null, name?: string | null) {
+  const db = await load();
+  const n = (name ?? '').trim().toLowerCase();
+  const match = db.cycles
+    .filter((c) => (peptideId && c.peptideCatalogId === peptideId) || (n && (c.customCompoundName ?? '').trim().toLowerCase() === n))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (!match) return null;
+  return {
+    desiredDose: match.desiredDose,
+    doseUnit: match.doseUnit,
+    vialAmount: match.vialAmount,
+    vialUnit: match.vialUnit,
+    bacWaterMl: match.bacWaterMl,
+    syringeUnits: match.calculatedSyringeUnits,
+    volumeMl: match.calculatedVolumeMl,
+    startedOn: match.startDate,
+  };
+}
+
 /** Most recent injection site the user logged (for rotation suggestions). */
 export async function lastInjectionSite(): Promise<string | null> {
   const db = await load();

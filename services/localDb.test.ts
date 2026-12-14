@@ -156,6 +156,22 @@ describe('alternating-day schedules (competitor 1-star bug)', () => {
   });
 });
 
+describe('remembering your own dose', () => {
+  it('returns your most recent setup for the same peptide, and nothing for a new one', async () => {
+    await makeCycle({ desiredDose: 250 });
+    await new Promise((r) => setTimeout(r, 5));
+    await makeCycle({ desiredDose: 300, bacWaterMl: 3 });
+    const last = await db.lastSetupFor('bpc-157', 'BPC-157');
+    expect(last?.desiredDose).toBe('300');
+    expect(last?.bacWaterMl).toBe('3');
+    expect(await db.lastSetupFor('tb-500', 'TB-500')).toBeNull();
+  });
+  it('matches custom peptides by name, ignoring case', async () => {
+    await makeCycle({ peptideCatalogId: undefined, customCompoundName: 'My Blend', desiredDose: 100 });
+    expect((await db.lastSetupFor(null, 'my blend'))?.desiredDose).toBe('100');
+  });
+});
+
 describe('journal', () => {
   it('automatic entries cannot be edited or deleted; user notes can', async () => {
     await makeCycle();

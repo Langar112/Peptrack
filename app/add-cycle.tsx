@@ -132,6 +132,24 @@ export default function AddCycleScreen() {
     }
   }, [vialAmount, vialUnit, bacWater, desiredDose, doseUnit, syringeSize]);
 
+  // New cycle: fill in the user's OWN numbers from their last cycle of this peptide.
+  const [rememberedFrom, setRememberedFrom] = useState<string | null>(null);
+  useEffect(() => {
+    if (params.editId || !(params.prefillPeptideId || params.prefillPeptide)) return;
+    if (params.prefillDose) return; // came from the calculator with numbers already
+    api.cycles.lastSetupFor(params.prefillPeptideId || null, params.prefillPeptide || null).then((last) => {
+      if (!last) return;
+      const opt = (v: string) => (Number(v) > 0 ? v : '');
+      setDesiredDose(opt(last.desiredDose));
+      setDoseUnit(last.doseUnit);
+      setVialAmount(opt(last.vialAmount));
+      setVialUnit(last.vialUnit);
+      setBacWater(opt(last.bacWaterMl));
+      if (!CALCULATOR_ENABLED) setCalculatedSyringeUnits(opt(last.syringeUnits));
+      setRememberedFrom(last.startedOn);
+    }).catch(() => {});
+  }, []);
+
   useEffect(() => {
     if (!params.editId) {
       setIsLoadingExistingCycle(false);
@@ -451,8 +469,15 @@ export default function AddCycleScreen() {
 
         <View style={s.field}>
           <Text style={s.label}>Desired Dose *</Text>
+          {rememberedFrom ? (
+            <Text style={[s.helper, { marginTop: 0, marginBottom: 6, color: colors.primary }]}>
+              Filled in from your last {peptideName} cycle (started {parseLocalDate(rememberedFrom).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}). Change anything that’s different.
+            </Text>
+          ) : (
+            <Text style={[s.helper, { marginTop: 0, marginBottom: 6 }]}>The amount you take per injection.</Text>
+          )}
           <View style={s.inputRow}>
-            <TextInput style={[s.input, { flex: 1 }]} value={desiredDose} onChangeText={setDesiredDose} placeholder="e.g. 250" placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" />
+            <TextInput style={[s.input, { flex: 1 }]} value={desiredDose} onChangeText={setDesiredDose} placeholder={`Your dose in ${doseUnit}`} placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" accessibilityLabel="Dose per injection" />
             <TouchableOpacity style={s.unitPill} onPress={() => setUnitDropdown('dose')}>
               <Text style={s.unitPillText}>{doseUnit}</Text>
               <Feather name="chevron-down" size={12} color={colors.primary} style={{ marginLeft: 2 }} />

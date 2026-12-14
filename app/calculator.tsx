@@ -212,7 +212,7 @@ export default function CalculatorScreen() {
               style={[s.input, { flex: 1, marginRight: 8 }]}
               value={desiredDose}
               onChangeText={(t) => { setDesiredDose(t); setResult(null); setError(''); }}
-              placeholder="e.g. 250"
+              placeholder="Your dose"
               placeholderTextColor={colors.mutedForeground}
               keyboardType="decimal-pad"
             />

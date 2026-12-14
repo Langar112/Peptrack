@@ -36,6 +36,7 @@ export const api = {
     archive: async (id: string) => ({ cycle: await db.setCycleStatus(id, 'archived') }),
     pause: async (id: string) => ({ cycle: await db.setCycleStatus(id, 'paused') }),
     resume: async (id: string) => ({ cycle: await db.setCycleStatus(id, 'active') }),
+    lastSetupFor: (peptideId?: string | null, name?: string | null) => db.lastSetupFor(peptideId, name),
     newVial: async (id: string, vial?: { vialAmount?: number; vialUnit?: string; bacWaterMl?: number }) => ({
       cycle: await db.startNewVial(id, vial),
     }),
