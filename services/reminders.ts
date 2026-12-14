@@ -4,7 +4,7 @@
  * injections + each cycle's reorder date is always scheduled.
  */
 import { api } from './api';
-import { cancelCycleNotifications, scheduleCycleNotifications, scheduleReorderReminder } from './notifications';
+import { cancelCycleNotifications, scheduleCycleNotifications, scheduleLowSupplyAlerts, scheduleReorderReminder } from './notifications';
 
 const WINDOW_DAYS = 45;
 
@@ -32,6 +32,7 @@ export async function syncAllReminders(): Promise<void> {
       settings.anyTimeReminderHour,
     );
     await scheduleReorderReminder(cycle.id, name, cycle.vialTracking?.reorderBy ?? null, settings.anyTimeReminderHour);
+    await scheduleLowSupplyAlerts(cycle.id, name, cycle.vialTracking?.lowSupplyAlerts ?? [], settings.anyTimeReminderHour);
   }
 }
 

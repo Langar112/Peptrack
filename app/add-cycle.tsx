@@ -26,6 +26,8 @@ import { confirm, notify } from '@/lib/confirm';
 import { sanityWarnings } from '@/lib/sanity';
 import { SyringeGauge } from '@/components/SyringeGauge';
 import { TimePickerSheet, to12h } from '@/components/TimePickerSheet';
+import { DatePickerSheet, formatLongDate } from '@/components/DatePickerSheet';
+import { durationLabel } from '@/lib/lowSupply';
 import { findPeptide } from '@/constants/peptides';
 import { calculateDosage } from '@/services/dosageCalc';
 import { toLocalDateString, parseLocalDate } from '@/lib/schedule';
@@ -96,6 +98,7 @@ export default function AddCycleScreen() {
   const [durationType, setDurationType] = useState<'weeks' | 'date' | 'ongoing'>('weeks');
   const [durationWeeks, setDurationWeeks] = useState('8');
   const [endDate, setEndDate] = useState('');
+  const [datePicker, setDatePicker] = useState<'start' | 'end' | null>(null);
 
   // Schedule
   const [freqType, setFreqType] = useState<FrequencyType>('daily');
@@ -242,6 +245,10 @@ export default function AddCycleScreen() {
     const dose = Number.parseFloat(desiredDose);
     if (!Number.isFinite(dose) || dose <= 0) {
       return 'Enter a valid desired dose before saving this cycle.';
+    }
+    if (durationType === 'date') {
+      if (!endDate) return 'Pick an end date, or choose Weeks or Ongoing.';
+      if (endDate <= startDate) return 'End date must be after your first dose.';
     }
     if (!freqType) return 'Select an injection frequency before saving this cycle.';
     if ((freqType === 'specific_days' || freqType === 'times_per_week') && selectedDays.length === 0) {
@@ -544,7 +551,10 @@ export default function AddCycleScreen() {
 
         <View style={s.field}>
           <Text style={s.label}>First Dose On</Text>
-          <TextInput style={s.input} value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD" placeholderTextColor={colors.mutedForeground} keyboardType="numbers-and-punctuation" />
+          <TouchableOpacity style={[s.input, s.dateBtn]} onPress={() => setDatePicker('start')} accessibilityRole="button" accessibilityLabel="First dose date">
+            <Text style={{ fontSize: 15, fontFamily: 'Inter_500Medium', color: colors.foreground }}>{formatLongDate(startDate)}</Text>
+            <Feather name="calendar" size={18} color={colors.mutedForeground} />
+          </TouchableOpacity>
           <Text style={s.helper}>Every-X-days schedules count from this date. To alternate two peptides, start one a day later.</Text>
         </View>
 
@@ -574,18 +584,41 @@ export default function AddCycleScreen() {
             />
           )}
           {durationType === 'date' && (
-            <TextInput
-              style={[s.input, { marginTop: 8 }]}
-              value={endDate}
-              onChangeText={setEndDate}
-              placeholder="End date (YYYY-MM-DD)"
-              placeholderTextColor={colors.mutedForeground}
-              keyboardType="numbers-and-punctuation"
-            />
+            <TouchableOpacity style={[s.input, s.dateBtn, { marginTop: 8 }]} onPress={() => setDatePicker('end')} accessibilityRole="button" accessibilityLabel="End date">
+              <Text style={{ fontSize: 15, fontFamily: 'Inter_500Medium', color: endDate ? colors.foreground : colors.mutedForeground }}>
+                {endDate ? formatLongDate(endDate) : 'Pick an end date'}
+              </Text>
+              <Feather name="calendar" size={18} color={colors.mutedForeground} />
+            </TouchableOpacity>
           )}
-          {computedEndDate && (
+          {durationType === 'date' && endDate ? (
+            durationLabel(startDate, endDate) ? (
+              <View style={[s.lengthNote, { backgroundColor: colors.primary + '14', borderColor: colors.primary + '40' }]}>
+                <Feather name="clock" size={14} color={colors.primary} />
+                <Text style={{ fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.primary }}>
+                  This cycle will last {durationLabel(startDate, endDate)}
+                </Text>
+              </View>
+            ) : (
+              <Text style={[s.helper, { color: colors.destructive }]}>End date must be after your first dose.</Text>
+            )
+          ) : null}
+          {durationType === 'weeks' && computedEndDate && (
             <Text style={s.helper}>Ends: {new Date(computedEndDate + 'T00:00:00').toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' })}</Text>
           )}
+          <DatePickerSheet
+            visible={datePicker !== null}
+            title={datePicker === 'end' ? 'End date' : 'First dose'}
+            value={datePicker === 'end' ? endDate : startDate}
+            minDate={datePicker === 'end' ? startDate : undefined}
+            footer={datePicker === 'end' ? (d) => { const l = durationLabel(startDate, d); return l ? `Lasts ${l}` : null; } : undefined}
+            onClose={() => setDatePicker(null)}
+            onDone={(d) => {
+              if (datePicker === 'end') setEndDate(d);
+              else setStartDate(d);
+              setDatePicker(null);
+            }}
+          />
         </View>
 
         {/* ── Frequency ── */}
@@ -840,7 +873,9 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
     colorSwatchSelected: { borderWidth: 1, borderColor: colors.primaryForeground },
     colorOptionText: { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.mutedForeground },
     label: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground, textTransform: 'uppercase', letterSpacing: 0.8, marginBottom: 8 },
-    helper: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 6 },
+    dateBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  lengthNote: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8, paddingHorizontal: 12, paddingVertical: 8, borderRadius: 10, borderWidth: 1, alignSelf: 'flex-start' },
+  helper: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginTop: 6 },
     input: { backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, borderRadius: colors.radius, paddingHorizontal: 16, paddingVertical: 13, fontSize: 15, fontFamily: 'Inter_400Regular', color: colors.foreground },
     row: { flexDirection: 'row' },
     inputRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },

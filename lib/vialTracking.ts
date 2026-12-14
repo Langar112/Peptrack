@@ -1,4 +1,5 @@
 import { toMcg } from './dosageCalc';
+import { lowSupplyAlerts, type LowSupplyAlert } from './lowSupply';
 
 /**
  * Vial math: how much is left in the current vial, how many doses that covers,
@@ -30,6 +31,8 @@ export type VialTracking = {
   runOutDate: string | null;
   /** runOutDate minus the user's reorder lead time. */
   reorderBy: string | null;
+  /** Doses that should also warn the vial is low (3 weeks out, 2 weeks out, last dose). */
+  lowSupplyAlerts: LowSupplyAlert[];
 };
 
 function comparableAmount(amount: number, unit: string): number | null {
@@ -90,5 +93,6 @@ export function calculateVialTracking(
     remainingAmountUnit: vialUnit,
     runOutDate: runOut,
     reorderBy,
+    lowSupplyAlerts: lowSupplyAlerts(upcoming, remainingDoses, runOut),
   };
 }

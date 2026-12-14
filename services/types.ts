@@ -82,6 +82,7 @@ export interface VialTracking {
   remainingAmountUnit: string;
   runOutDate: string | null;
   reorderBy: string | null;
+  lowSupplyAlerts: { kind: '3w' | '2w' | 'last'; scheduledAt: string }[];
 }
 
 export interface InjectionEvent {

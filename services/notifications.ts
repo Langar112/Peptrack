@@ -9,6 +9,7 @@
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
+import { lowSupplyMessage, type LowSupplyAlert } from '@/lib/lowSupply';
 
 type NotificationsModule = typeof import('expo-notifications');
 let notificationsModule: NotificationsModule | null | undefined;
@@ -245,8 +246,9 @@ export async function cancelCycleNotifications(cycleId: string): Promise<void> {
   const Notifications = await getNotifications();
   if (!Notifications) return;
   const map = await loadMap();
-  const ids = [...(map[cycleId] ?? []), ...(map[reorderKey(cycleId)] ?? [])];
+  const ids = [...(map[cycleId] ?? []), ...(map[reorderKey(cycleId)] ?? []), ...(map[lowKey(cycleId)] ?? [])];
   delete map[reorderKey(cycleId)];
+  delete map[lowKey(cycleId)];
   await Promise.all(
     ids.map((id) =>
       Notifications.cancelScheduledNotificationAsync(id).catch(() => {}),
@@ -295,6 +297,48 @@ export async function scheduleReorderReminder(
       map[reorderKey(cycleId)] = [id];
     } catch { /* best-effort */ }
   }
+  await saveMap(map);
+}
+
+// ─── Low-supply alerts ────────────────────────────────────────────────────────
+
+const lowKey = (cycleId: string) => `low:${cycleId}`;
+type LowSupplyNotif = LowSupplyAlert;
+
+/**
+ * On injection days 3 weeks out, 2 weeks out, and the last dose before the vial
+ * runs out, send a low-supply alert at that injection's reminder time.
+ */
+export async function scheduleLowSupplyAlerts(
+  cycleId: string,
+  cycleName: string,
+  alerts: LowSupplyNotif[],
+  anyTimeReminderHour = 9,
+): Promise<void> {
+  const Notifications = await getNotifications();
+  if (!Notifications) return;
+  const map = await loadMap();
+  await Promise.all(
+    (map[lowKey(cycleId)] ?? []).map((id) => Notifications.cancelScheduledNotificationAsync(id).catch(() => {})),
+  );
+  delete map[lowKey(cycleId)];
+
+  const ids: string[] = [];
+  const now = new Date();
+  for (const a of alerts) {
+    const when = new Date(a.scheduledAt);
+    if (when.getHours() === 0 && when.getMinutes() === 0) when.setHours(anyTimeReminderHour, 0, 0, 0);
+    when.setSeconds(when.getSeconds() + 5); // land just after the injection reminder
+    if (when <= now) continue;
+    try {
+      const id = await Notifications.scheduleNotificationAsync({
+        content: { ...lowSupplyMessage(a.kind, cycleName), sound: true, data: { cycleId } },
+        trigger: { type: Notifications.SchedulableTriggerInputTypes.DATE, date: when },
+      });
+      ids.push(id);
+    } catch { /* best-effort */ }
+  }
+  if (ids.length > 0) map[lowKey(cycleId)] = ids;
   await saveMap(map);
 }
 

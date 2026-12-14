@@ -102,6 +102,20 @@ describe('cycles', () => {
     expect(new Date(t.reorderBy!).getDate()).toBe(new Date(expected.getTime() - 2 * 86_400_000).getDate());
   });
 
+  it('flags low-supply alerts 3 weeks out, 2 weeks out, and on the last dose', async () => {
+    // 6 mg / 250 mcg = 24 daily doses; the 28-day cycle runs out on day 24
+    const c = await makeCycle({ vialAmount: 6 });
+    const t = (await db.getCycle(c.id)).vialTracking!;
+    expect(t.lowSupplyAlerts.map((a) => a.kind)).toEqual(['3w', '2w', 'last']);
+    const day = (iso: string) => Math.round((new Date(iso).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 86_400_000);
+    expect(t.lowSupplyAlerts.map((a) => day(a.scheduledAt))).toEqual([3, 10, 23]);
+  });
+
+  it('no low-supply alerts when the vial lasts the whole cycle', async () => {
+    const c = await makeCycle({ vialAmount: 10 });
+    expect((await db.getCycle(c.id)).vialTracking!.lowSupplyAlerts).toEqual([]);
+  });
+
   it('pausing removes future reminders; resuming brings them back from today', async () => {
     const c = await makeCycle();
     await db.setCycleStatus(c.id, 'paused');
