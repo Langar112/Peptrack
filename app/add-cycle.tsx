@@ -317,11 +317,32 @@ export default function AddCycleScreen() {
       const go = await confirm('Double-check these numbers', warnings.join('\n\n'), 'They’re right', false);
       if (!go) return;
     }
+    if (!params.editId) {
+      // Catch an accidental second cycle for the same peptide.
+      const name = peptideName.trim().toLowerCase();
+      const { cycles: existing } = await api.cycles.list();
+      const twin = existing.find((c) =>
+        (c.status === 'active' || c.status === 'paused') &&
+        (c.customCompoundName ?? c.catalogName ?? '').trim().toLowerCase() === name,
+      );
+      if (twin) {
+        const go = await confirm(
+          `You already have a ${peptideName.trim()} cycle`,
+          'Adding another will put a second set of doses on your calendar. Add it anyway?',
+          'Add another',
+          false,
+        );
+        if (!go) return;
+      }
+    }
     if (!disclaimerAccepted) setShowDisclaimer(true);
     else setShowSummary(true);
   };
 
+  const savingRef = useRef(false);
   const handleSave = async () => {
+    // A ref (not state) so a fast double-tap can't save the cycle twice.
+    if (savingRef.current) return;
     const err = validate();
     if (err) {
       setValidationError(err);
@@ -330,6 +351,7 @@ export default function AddCycleScreen() {
     }
 
     setValidationError(null);
+    savingRef.current = true;
     setIsSaving(true);
     try {
       const scheduleRule = buildScheduleRule();
@@ -372,6 +394,7 @@ export default function AddCycleScreen() {
     } catch (err: any) {
       notify('Error', err.message ?? 'Failed to save cycle. Please try again.');
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   };
