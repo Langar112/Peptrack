@@ -31,6 +31,8 @@ export interface UserSettings {
   remindThreeWeeks: boolean;
   remindTwoWeeks: boolean;
   remindLastDose: boolean;
+  /** Cycle ids hidden from the Calendar screen (still listed in its chip row). */
+  calendarHiddenCycles: string[];
 }
 
 export interface PeptideCatalogItem {

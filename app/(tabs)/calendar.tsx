@@ -108,7 +108,14 @@ export default function CalendarScreen() {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
+  const hiddenCycles = new Set(settings.calendarHiddenCycles ?? []);
+  const toggleCycleVisible = (id: string) => {
+    const next = new Set(hiddenCycles);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    if (Platform.OS !== 'web') Haptics.selectionAsync();
+    updateSettings({ calendarHiddenCycles: [...next] }).catch(() => {});
+  };
   const firstDay = settings.firstDayOfWeek === 'monday' ? 1 : 0;
   const dayAbbr = firstDay === 1 ? [...DAY_ABBR.slice(1), DAY_ABBR[0]] : DAY_ABBR;
 
@@ -174,8 +181,8 @@ export default function CalendarScreen() {
   useEffect(() => subscribe(fetchData), [fetchData]);
 
   const eventsOnDay = useCallback((date: Date) => {
-    return events.filter((e) => isSameDay(new Date(e.scheduledAt), date));
-  }, [events]);
+    return events.filter((e) => !hiddenCycles.has(e.cycleId) && isSameDay(new Date(e.scheduledAt), date));
+  }, [events, settings.calendarHiddenCycles]);
 
   const handleMarkComplete = async () => {
     if (!selectedEvent) return;
@@ -480,20 +487,35 @@ export default function CalendarScreen() {
         {/* Active cycles — tap to change any setting */}
         {cycles.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
-            {cycles.map((c) => (
-              <TouchableOpacity
-                key={c.id}
-                style={[s.cycleChip, { borderColor: getCycleColor(c.color) + '80' }]}
-                onPress={() => openEditCycle(c.id)}
-                onLongPress={() => router.push(`/cycle/${c.id}`)}
-                accessibilityLabel={`Edit ${c.cycleName || c.customCompoundName}`}
-              >
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: getCycleColor(c.color) }} />
-                <Text style={s.cycleChipText} numberOfLines={1}>{c.cycleName || c.customCompoundName}</Text>
-                {c.status === 'paused' ? <Feather name="pause" size={11} color={colors.warning} /> : null}
-              </TouchableOpacity>
-            ))}
+            {cycles.map((c) => {
+              const off = hiddenCycles.has(c.id);
+              const color = getCycleColor(c.color);
+              const label = c.cycleName || c.customCompoundName || 'Cycle';
+              return (
+                <TouchableOpacity
+                  key={c.id}
+                  style={[
+                    s.cycleChip,
+                    { borderColor: off ? colors.border : color + '80' },
+                    off ? { backgroundColor: 'transparent', borderStyle: 'dashed' } : { backgroundColor: color + '18' },
+                  ]}
+                  onPress={() => toggleCycleVisible(c.id)}
+                  onLongPress={() => openEditCycle(c.id)}
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: !off }}
+                  accessibilityLabel={`${off ? 'Show' : 'Hide'} ${label} on calendar`}
+                >
+                  <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: off ? 'transparent' : color, borderWidth: off ? 1.5 : 0, borderColor: color }} />
+                  <Text style={[s.cycleChipText, off && { color: colors.mutedForeground, textDecorationLine: 'line-through' }]} numberOfLines={1}>{label}</Text>
+                  {off ? <Feather name="eye-off" size={11} color={colors.mutedForeground} /> : null}
+                  {!off && c.status === 'paused' ? <Feather name="pause" size={11} color={colors.warning} /> : null}
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
+        ) : null}
+        {cycles.length > 0 ? (
+          <Text style={s.chipHint}>Tap to show or hide · hold to edit</Text>
         ) : null}
       </View>
 
@@ -688,6 +710,7 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
     secondaryBtn: { alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, borderWidth: 1, borderColor: colors.border },
     secondaryBtnText: { fontSize: 15, fontFamily: 'Inter_500Medium', color: colors.foreground },
     cycleChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1, backgroundColor: colors.card, maxWidth: 180 },
+    chipHint: { fontSize: 11, fontFamily: 'Inter_500Medium', color: colors.mutedForeground, marginTop: 2 },
     cycleChipText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground, flexShrink: 1 },
     linkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
     linkText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },

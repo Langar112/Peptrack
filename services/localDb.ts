@@ -87,6 +87,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   remindThreeWeeks: true,
   remindTwoWeeks: true,
   remindLastDose: true,
+  calendarHiddenCycles: [],
 };
 
 function emptyDb(): DbShape {
