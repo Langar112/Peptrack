@@ -75,7 +75,7 @@ describe('cycles', () => {
     const c = await makeCycle();
     await db.updateCycle(c.id, { scheduleRule: { frequencyType: 'every_x_days', intervalDays: 2, injectionTimes: ['any'] } });
     const entries = await db.listJournal({ type: 'cycle_update' });
-    expect(entries[0].body).toContain('Schedule: Every day → Every 2 days');
+    expect(entries[0].body).toContain('Schedule: Every day → Every other day');
     expect(await db.listEvents({ cycleId: c.id })).toHaveLength(14);
   });
 

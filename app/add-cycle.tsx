@@ -25,6 +25,7 @@ import { CALCULATOR_ENABLED } from '@/constants/features';
 import { confirm, notify } from '@/lib/confirm';
 import { sanityWarnings } from '@/lib/sanity';
 import { SyringeGauge } from '@/components/SyringeGauge';
+import { TimePickerSheet, to12h } from '@/components/TimePickerSheet';
 import { findPeptide } from '@/constants/peptides';
 import { calculateDosage } from '@/services/dosageCalc';
 import { toLocalDateString, parseLocalDate } from '@/lib/schedule';
@@ -49,7 +50,7 @@ const EVENLY_SPACED: Record<number, string[]> = {
   7: ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'],
 };
 
-type FrequencyType = 'daily' | 'specific_days' | 'times_per_week' | 'every_x_days';
+type FrequencyType = 'daily' | 'every_other_day' | 'specific_days' | 'times_per_week' | 'every_x_days';
 
 function todayISO(): string {
   return toLocalDateString(new Date());
@@ -102,6 +103,8 @@ export default function AddCycleScreen() {
   const [timesPerWeek, setTimesPerWeek] = useState('3');
   const [intervalDays, setIntervalDays] = useState('2');
   const [injectionTimes, setInjectionTimes] = useState<string[]>(['any']);
+  // Which time chip the picker is editing: an index, 'new', or null (closed).
+  const [timePicker, setTimePicker] = useState<number | 'new' | null>(null);
 
   const [isSaving, setIsSaving] = useState(false);
   const [isLoadingExistingCycle, setIsLoadingExistingCycle] = useState(Boolean(params.editId));
@@ -173,7 +176,9 @@ export default function AddCycleScreen() {
 
         const rule = cycle.scheduleRule;
         if (rule) {
-          if (['daily', 'specific_days', 'times_per_week', 'every_x_days'].includes(rule.frequencyType)) {
+          if (rule.frequencyType === 'every_x_days' && rule.intervalDays === 2) {
+            setFreqType('every_other_day');
+          } else if (['daily', 'specific_days', 'times_per_week', 'every_x_days'].includes(rule.frequencyType)) {
             setFreqType(rule.frequencyType as FrequencyType);
           }
           setSelectedDays(rule.daysOfWeek ?? []);
@@ -354,6 +359,7 @@ export default function AddCycleScreen() {
     if (freqType === 'daily') return { ...base, frequencyType: 'daily' };
     if (freqType === 'specific_days') return { ...base, frequencyType: 'specific_days', daysOfWeek: selectedDays };
     if (freqType === 'times_per_week') return { ...base, frequencyType: 'times_per_week', injectionsPerWeek: parseInt(timesPerWeek), daysOfWeek: selectedDays };
+    if (freqType === 'every_other_day') return { ...base, frequencyType: 'every_x_days', intervalDays: 2 };
     if (freqType === 'every_x_days') return { ...base, frequencyType: 'every_x_days', intervalDays: parseInt(intervalDays) };
     return { ...base, frequencyType: 'daily' };
   };
@@ -366,6 +372,7 @@ export default function AddCycleScreen() {
     if (freqType === 'daily') return days;
     if (freqType === 'specific_days') return Math.ceil(days / 7) * selectedDays.length;
     if (freqType === 'times_per_week') return Math.ceil(days / 7) * parseInt(timesPerWeek || '0');
+    if (freqType === 'every_other_day') return Math.floor(days / 2) + 1;
     if (freqType === 'every_x_days') return Math.floor(days / parseInt(intervalDays || '1')) + 1;
     return null;
   };
@@ -562,6 +569,7 @@ export default function AddCycleScreen() {
         <View style={s.field}>
           {([
             { value: 'daily', label: 'Every day' },
+            { value: 'every_other_day', label: 'Every other day' },
             { value: 'specific_days', label: 'Specific days of the week' },
             { value: 'times_per_week', label: 'X times per week' },
             { value: 'every_x_days', label: 'Every X days' },
@@ -636,26 +644,38 @@ export default function AddCycleScreen() {
           <View style={s.timeRow}>
             {injectionTimes.map((t, i) => (
               <View key={i} style={s.timeChip}>
-                <TextInput
-                  style={{ fontSize: 14, fontFamily: 'Inter_500Medium', color: colors.foreground, minWidth: 60, textAlign: 'center' }}
-                  value={t}
-                  onChangeText={(v) => setInjectionTimes((prev) => prev.map((x, j) => j === i ? v : x))}
-                  placeholder="HH:MM"
-                  placeholderTextColor={colors.mutedForeground}
-                />
+                <TouchableOpacity onPress={() => setTimePicker(i)} accessibilityRole="button" accessibilityLabel={`Change time ${to12h(t)}`} style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <Feather name="clock" size={14} color={colors.primary} />
+                  <Text style={{ fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{to12h(t)}</Text>
+                </TouchableOpacity>
                 {injectionTimes.length > 1 && (
-                  <TouchableOpacity onPress={() => setInjectionTimes((prev) => prev.filter((_, j) => j !== i))}>
-                    <Feather name="x" size={13} color={colors.mutedForeground} />
+                  <TouchableOpacity onPress={() => setInjectionTimes((prev) => prev.filter((_, j) => j !== i))} accessibilityLabel={`Remove ${to12h(t)}`} hitSlop={{ top: 10, bottom: 10, left: 8, right: 8 }}>
+                    <Feather name="x" size={14} color={colors.mutedForeground} />
                   </TouchableOpacity>
                 )}
               </View>
             ))}
-            <TouchableOpacity style={s.addTimeBtn} onPress={() => setInjectionTimes((prev) => [...prev, ''])}>
+            <TouchableOpacity style={s.addTimeBtn} onPress={() => setTimePicker('new')}>
               <Feather name="plus" size={16} color={colors.primary} />
               <Text style={{ fontSize: 13, fontFamily: 'Inter_500Medium', color: colors.primary }}>Add time</Text>
             </TouchableOpacity>
           </View>
-          <Text style={s.helper}>Use "any" for no specific time, or enter times like "08:00".</Text>
+          <Text style={s.helper}>Tap a time to change it. "Any time" reminds you at your usual hour from Settings.</Text>
+          <TimePickerSheet
+            visible={timePicker !== null}
+            value={typeof timePicker === 'number' ? injectionTimes[timePicker] : 'any'}
+            onClose={() => setTimePicker(null)}
+            onDone={(time) => {
+              setInjectionTimes((prev) => {
+                let next = typeof timePicker === 'number' ? prev.map((x, j) => (j === timePicker ? time : x)) : [...prev, time];
+                // "Any time" only makes sense alone; a specific time replaces it.
+                if (time !== 'any') next = next.filter((x) => x !== 'any');
+                else next = ['any'];
+                return Array.from(new Set(next)).sort();
+              });
+              setTimePicker(null);
+            }}
+          />
         </View>
 
         {/* Save button */}
@@ -730,8 +750,8 @@ export default function AddCycleScreen() {
                },
               { label: 'First Dose', value: startDate },
               { label: 'End Date', value: durationType === 'ongoing' ? 'Ongoing' : computedEndDate ?? '—' },
-              { label: 'Schedule', value: freqType === 'daily' ? 'Every day' : freqType === 'specific_days' ? selectedDays.join(', ') : freqType === 'times_per_week' ? `${timesPerWeek}x/week (${selectedDays.join(', ')})` : `Every ${intervalDays} days` },
-              { label: 'Time', value: injectionTimes.join(', ') },
+              { label: 'Schedule', value: freqType === 'daily' ? 'Every day' : freqType === 'specific_days' ? selectedDays.join(', ') : freqType === 'times_per_week' ? `${timesPerWeek}x/week (${selectedDays.join(', ')})` : freqType === 'every_other_day' ? 'Every other day' : `Every ${intervalDays} days` },
+              { label: 'Time', value: injectionTimes.map(to12h).join(', ') },
               ...(totalInjections() !== null ? [{ label: 'Total Injections', value: String(totalInjections()) }] : []),
             ].map(({ label, value }) => (
               <View key={label} style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>

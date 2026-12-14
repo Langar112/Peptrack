@@ -122,6 +122,9 @@ export function describeSchedule(rule: ScheduleRuleInput | null): string {
   if (rule.frequencyType === 'times_per_week') {
     return `${rule.injectionsPerWeek ?? days.length}x per week${days.length ? ` (${days.join(', ')})` : ''}${time}`;
   }
-  if (rule.frequencyType === 'every_x_days') return `Every ${rule.intervalDays ?? 1} days${time}`;
+  if (rule.frequencyType === 'every_x_days') {
+    const n = rule.intervalDays ?? 1;
+    return n === 2 ? `Every other day${time}` : n === 1 ? `Every day${time}` : `Every ${n} days${time}`;
+  }
   return `${rule.frequencyType}${time}`;
 }

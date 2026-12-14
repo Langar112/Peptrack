@@ -50,5 +50,6 @@ describe('describeSchedule', () => {
     expect(describeSchedule({ frequencyType: 'daily', injectionTimes: ['any'] })).toBe('Every day');
     expect(describeSchedule({ frequencyType: 'every_x_days', intervalDays: 3, injectionTimes: ['08:00'] })).toBe('Every 3 days at 08:00');
     expect(describeSchedule({ frequencyType: 'specific_days', daysOfWeek: ['monday', 'friday'] })).toBe('Mon, Fri');
+    expect(describeSchedule({ frequencyType: 'every_x_days', intervalDays: 2 })).toBe('Every other day');
   });
 });

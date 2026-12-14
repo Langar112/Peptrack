@@ -2,7 +2,8 @@ import React from 'react';
 import { Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import { useColors } from '@/hooks/useColors';
 import { BlurView } from 'expo-blur';
-import { Tabs } from 'expo-router';
+import { Tabs, usePathname } from 'expo-router';
+import { Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalendarNumberIcon, CycleIcon, JournalIcon } from '@/components/TabIcons';
 
@@ -59,7 +60,9 @@ export default function TabLayout() {
         name="index"
         options={{
           title: 'Calendar',
-          tabBarIcon: ({ color }) => <CalendarNumberIcon size={23} color={color as string} />,
+          // Stay highlighted on the full month view too (a hidden route of this tab).
+          tabBarIcon: ({ color }) => <CalendarTabIcon color={color as string} />,
+          tabBarLabel: ({ color }) => <CalendarTabLabel color={color as string} />,
         }}
       />
       <Tabs.Screen
@@ -69,6 +72,25 @@ export default function TabLayout() {
           tabBarIcon: ({ color }) => <JournalIcon size={23} color={color as string} />,
         }}
       />
+      {/* Full month calendar: opened from Today's Month button; keeps the tab bar, hidden from it. */}
+      <Tabs.Screen name="calendar" options={{ href: null }} />
     </Tabs>
+  );
+}
+
+function useOnMonthView() {
+  return usePathname() === '/calendar';
+}
+
+function CalendarTabIcon({ color }: { color: string }) {
+  const colors = useColors();
+  return <CalendarNumberIcon size={23} color={useOnMonthView() ? colors.primary : color} />;
+}
+
+function CalendarTabLabel({ color }: { color: string }) {
+  const colors = useColors();
+  const active = useOnMonthView();
+  return (
+    <Text style={{ fontSize: 11, fontFamily: 'Inter_500Medium', color: active ? colors.primary : color }}>Calendar</Text>
   );
 }

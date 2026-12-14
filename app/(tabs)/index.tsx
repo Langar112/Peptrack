@@ -179,7 +179,7 @@ export default function TodayScreen() {
               {!viewingToday ? <Text style={s.backToday}>Back to today</Text> : null}
             </TouchableOpacity>
           </View>
-          <TouchableOpacity style={s.monthBtn} onPress={() => router.push('/calendar')} accessibilityLabel="Month view">
+          <TouchableOpacity style={s.monthBtn} onPress={() => router.navigate('/calendar')} accessibilityLabel="Month view">
             <Feather name="calendar" size={17} color={colors.primary} />
             <Text style={s.monthBtnText}>Month</Text>
           </TouchableOpacity>

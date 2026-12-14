@@ -81,7 +81,6 @@ function RootLayoutNav() {
       <Stack.Screen name="add-cycle" options={{ presentation: 'modal', headerShown: false, animation: 'slide_from_bottom' }} />
       <Stack.Screen name="select-peptide" options={{ presentation: 'modal', headerShown: false, animation: 'slide_from_bottom' }} />
       <Stack.Screen name="calculator" options={{ headerShown: false, animation: 'slide_from_right' }} />
-      <Stack.Screen name="calendar" options={{ headerShown: false, animation: 'slide_from_right' }} />
       <Stack.Screen name="settings" options={{ presentation: 'modal', headerShown: false, animation: 'slide_from_bottom' }} />
     </Stack>
   );

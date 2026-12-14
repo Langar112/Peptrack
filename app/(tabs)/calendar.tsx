@@ -440,7 +440,7 @@ export default function CalendarScreen() {
     <View style={[s.container, { paddingTop: topPad }]}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 6, marginBottom: 4 }} accessibilityRole="button" accessibilityLabel="Back to Today">
+        <TouchableOpacity onPress={() => router.navigate('/')} style={{ flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', paddingVertical: 6, marginBottom: 4 }} accessibilityRole="button" accessibilityLabel="Back to Today">
           <Feather name="chevron-left" size={20} color={colors.primary} />
           <Text style={{ fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary }}>Today</Text>
         </TouchableOpacity>
