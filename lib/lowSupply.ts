@@ -72,3 +72,13 @@ export function lowSupplyMessage(kind: LowSupplyKind, cycleName: string): { titl
     body: `${cycleName}: about ${kind === '3w' ? '3 weeks' : '2 weeks'} of doses left in this vial.`,
   };
 }
+
+/** Keep only the low-supply alerts the user has switched on. */
+export function enabledLowSupplyAlerts(
+  alerts: LowSupplyAlert[],
+  on: { remindThreeWeeks: boolean; remindTwoWeeks: boolean; remindLastDose: boolean },
+): LowSupplyAlert[] {
+  return alerts.filter((a) =>
+    a.kind === '3w' ? on.remindThreeWeeks : a.kind === '2w' ? on.remindTwoWeeks : on.remindLastDose,
+  );
+}

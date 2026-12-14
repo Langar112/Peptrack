@@ -25,6 +25,12 @@ export interface UserSettings {
   trackInjectionSites: boolean;
   /** Hide the first-run checklist on the home screen. */
   onboardingDismissed: boolean;
+  /** Which reminders to send. Each can be turned off on its own. */
+  remindDoses: boolean;
+  remindReorder: boolean;
+  remindThreeWeeks: boolean;
+  remindTwoWeeks: boolean;
+  remindLastDose: boolean;
 }
 
 export interface PeptideCatalogItem {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durationLabel, lowSupplyAlerts, lowSupplyMessage } from './lowSupply';
+import { durationLabel, enabledLowSupplyAlerts, lowSupplyAlerts, lowSupplyMessage } from './lowSupply';
 
 const at = (d: string) => `${d}T08:00:00.000`;
 
@@ -58,5 +58,18 @@ describe('lowSupplyMessage', () => {
     expect(lowSupplyMessage('3w', 'BPC-157').body).toBe('BPC-157: about 3 weeks of doses left in this vial.');
     expect(lowSupplyMessage('2w', 'TRT').body).toContain('about 2 weeks');
     expect(lowSupplyMessage('last', 'TRT').title).toBe('🧪 Last dose in this vial');
+  });
+});
+
+describe('enabledLowSupplyAlerts', () => {
+  const all = [
+    { kind: '3w' as const, scheduledAt: 'a' },
+    { kind: '2w' as const, scheduledAt: 'b' },
+    { kind: 'last' as const, scheduledAt: 'c' },
+  ];
+  it('keeps only the alerts switched on', () => {
+    expect(enabledLowSupplyAlerts(all, { remindThreeWeeks: true, remindTwoWeeks: true, remindLastDose: true })).toHaveLength(3);
+    expect(enabledLowSupplyAlerts(all, { remindThreeWeeks: false, remindTwoWeeks: true, remindLastDose: false }).map((a) => a.kind)).toEqual(['2w']);
+    expect(enabledLowSupplyAlerts(all, { remindThreeWeeks: false, remindTwoWeeks: false, remindLastDose: false })).toEqual([]);
   });
 });

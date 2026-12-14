@@ -111,6 +111,16 @@ describe('cycles', () => {
     expect(t.lowSupplyAlerts.map((a) => day(a.scheduledAt))).toEqual([3, 10, 23]);
   });
 
+  it('reminder choices default on, save, and survive a restart', async () => {
+    const st = await db.getSettings();
+    expect([st.remindDoses, st.remindReorder, st.remindThreeWeeks, st.remindTwoWeeks, st.remindLastDose]).toEqual([true, true, true, true, true]);
+    await db.updateSettings({ remindTwoWeeks: false, remindReorder: false });
+    const after = await db.getSettings();
+    expect(after.remindTwoWeeks).toBe(false);
+    expect(after.remindReorder).toBe(false);
+    expect(after.remindThreeWeeks).toBe(true);
+  });
+
   it('no low-supply alerts when the vial lasts the whole cycle', async () => {
     const c = await makeCycle({ vialAmount: 10 });
     expect((await db.getCycle(c.id)).vialTracking!.lowSupplyAlerts).toEqual([]);

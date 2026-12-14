@@ -38,6 +38,27 @@ export default function SettingsScreen() {
     Haptics.selectionAsync();
     try { await updateSettings(patch); } catch { notify('Error', 'Could not save that setting.'); }
   };
+
+  const ToggleRow = ({ icon, label, hint, value, onChange, last }: {
+    icon: React.ComponentProps<typeof Feather>['name']; label: string; hint: string;
+    value: boolean; onChange: (v: boolean) => void; last?: boolean;
+  }) => (
+    <View style={[s.cardRow, last && { borderBottomWidth: 0 }]}>
+      <View style={[s.rowLeft, { flex: 1, paddingRight: 12 }]}>
+        <Feather name={icon} size={18} color={value ? colors.primary : colors.mutedForeground} />
+        <View style={{ flex: 1 }}>
+          <Text style={s.rowLabel}>{label}</Text>
+          <Text style={s.hint}>{hint}</Text>
+        </View>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        trackColor={{ true: colors.primary, false: colors.border }}
+        accessibilityLabel={label}
+      />
+    </View>
+  );
   const handleThemeChange = (theme: string) => set({ theme });
   const handleFirstDayChange = (firstDayOfWeek: string) => set({ firstDayOfWeek });
   const handleDefaultSyringeChange = (defaultSyringeSize: string) => set({ defaultSyringeSize });
@@ -147,25 +168,63 @@ export default function SettingsScreen() {
         {/* Reminders */}
         <View style={s.section}>
           <Text style={s.sectionTitle}>Reminders</Text>
+          <Text style={s.sectionNote}>Choose which notifications you get. They apply to every cycle.</Text>
           <View style={s.card}>
-            <View style={[s.cardRow, { flexDirection: 'column', alignItems: 'flex-start', gap: 10 }]}>
-              <View style={s.rowLeft}>
-                <Feather name="package" size={18} color={colors.mutedForeground} />
-                <Text style={s.rowLabel}>Reorder reminder</Text>
+            <ToggleRow
+              icon="bell"
+              label="Injection time"
+              hint="At each scheduled dose."
+              value={settings.remindDoses}
+              onChange={(v) => set({ remindDoses: v })}
+            />
+            <ToggleRow
+              icon="clock"
+              label="3 weeks left in vial"
+              hint="On your injection day about 3 weeks before the vial runs out."
+              value={settings.remindThreeWeeks}
+              onChange={(v) => set({ remindThreeWeeks: v })}
+            />
+            <ToggleRow
+              icon="clock"
+              label="2 weeks left in vial"
+              hint="On your injection day about 2 weeks before it runs out."
+              value={settings.remindTwoWeeks}
+              onChange={(v) => set({ remindTwoWeeks: v })}
+            />
+            <ToggleRow
+              icon="alert-circle"
+              label="Last dose in vial"
+              hint="With the dose that finishes the vial."
+              value={settings.remindLastDose}
+              onChange={(v) => set({ remindLastDose: v })}
+            />
+            <ToggleRow
+              icon="package"
+              label="Reorder reminder"
+              hint="A set number of days before the vial runs out."
+              value={settings.remindReorder}
+              onChange={(v) => set({ remindReorder: v })}
+              last={!settings.remindReorder}
+            />
+            {settings.remindReorder ? (
+              <View style={[s.cardRow, { flexDirection: 'column', alignItems: 'flex-start', gap: 10, borderBottomWidth: 0, paddingTop: 0 }]}>
+                <View style={s.segmented}>
+                  {LEAD_DAYS.map((d) => (
+                    <TouchableOpacity key={d} style={[s.segment, settings.reorderLeadDays === d && { backgroundColor: colors.primary }]} onPress={() => set({ reorderLeadDays: d })} accessibilityLabel={`Reorder ${d} days before`}>
+                      <Text style={[s.segmentText, settings.reorderLeadDays === d && { color: colors.primaryForeground }]}>{d} days</Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                <Text style={s.hint}>Set it to your usual shipping time plus a buffer.</Text>
               </View>
-              <View style={s.segmented}>
-                {LEAD_DAYS.map((d) => (
-                  <TouchableOpacity key={d} style={[s.segment, settings.reorderLeadDays === d && { backgroundColor: colors.primary }]} onPress={() => set({ reorderLeadDays: d })}>
-                    <Text style={[s.segmentText, settings.reorderLeadDays === d && { color: colors.primaryForeground }]}>{d} days</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
-              <Text style={s.hint}>How long before a vial runs out to remind you. Set it to your usual shipping time plus a buffer.</Text>
-            </View>
+            ) : null}
+          </View>
+
+          <View style={[s.card, { marginTop: 12 }]}>
             <View style={[s.cardRow, { flexDirection: 'column', alignItems: 'flex-start', gap: 10, borderBottomWidth: 0 }]}>
               <View style={s.rowLeft}>
-                <Feather name="bell" size={18} color={colors.mutedForeground} />
-                <Text style={s.rowLabel}>“Any time” injections remind at</Text>
+                <Feather name="sun" size={18} color={colors.mutedForeground} />
+                <Text style={s.rowLabel}>“Any time” doses remind at</Text>
               </View>
               <View style={s.segmented}>
                 {REMINDER_HOURS.map((h) => (
@@ -332,6 +391,7 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
     segment: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 6 },
     segmentText: { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.mutedForeground },
     dataInfo: { paddingHorizontal: 16, paddingVertical: 14 },
+    sectionNote: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, marginBottom: 8, marginTop: -4 },
     hint: { fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 17 },
     dataInfoText: { marginTop: 10, fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 19 },
     disclaimerBox: { backgroundColor: colors.muted, borderRadius: colors.radius - 4, padding: 14, marginTop: 16 },

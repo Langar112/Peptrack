@@ -190,11 +190,9 @@ export default function TodayScreen() {
             <Feather name="calendar" size={17} color={colors.primary} />
             <Text style={s.monthBtnText}>Month</Text>
           </TouchableOpacity>
-          {Platform.OS !== 'web' ? (
-            <TouchableOpacity style={s.iconBtn} onPress={() => router.push('/settings')} accessibilityLabel="Settings">
-              <Feather name="settings" size={19} color={colors.foreground} />
-            </TouchableOpacity>
-          ) : null}
+          <TouchableOpacity style={s.iconBtn} onPress={() => router.push('/settings')} accessibilityLabel="Settings">
+            <Feather name="settings" size={19} color={colors.foreground} />
+          </TouchableOpacity>
         </View>
 
         {/* First-run checklist */}

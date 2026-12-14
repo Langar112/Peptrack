@@ -82,6 +82,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   anyTimeReminderHour: 9,
   trackInjectionSites: false,
   onboardingDismissed: false,
+  remindDoses: true,
+  remindReorder: true,
+  remindThreeWeeks: true,
+  remindTwoWeeks: true,
+  remindLastDose: true,
 };
 
 function emptyDb(): DbShape {
