@@ -28,20 +28,6 @@ import {
 
 SplashScreen.preventAutoHideAsync();
 
-function HeaderRightSettings() {
-  const router = useRouter();
-  const colors = useColors();
-  return (
-    <TouchableOpacity
-      onPress={() => router.push('/settings')}
-      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-      style={{ marginRight: Platform.OS === 'web' ? 16 : 4, padding: 4 }}
-    >
-      <Feather name="settings" size={20} color={colors.mutedForeground} />
-    </TouchableOpacity>
-  );
-}
-
 function RootLayoutNav() {
   const colors = useColors();
   const { isLoading } = useSettings();
@@ -71,11 +57,7 @@ function RootLayoutNav() {
     >
       <Stack.Screen
         name="(tabs)"
-        options={{
-          headerShown: Platform.OS === 'web',
-          title: 'PepTrack',
-          headerRight: () => <HeaderRightSettings />,
-        }}
+        options={{ headerShown: false, title: 'PepTrack' }}
       />
       <Stack.Screen name="cycle/[id]" options={{ headerShown: false, animation: 'slide_from_right' }} />
       <Stack.Screen name="add-cycle" options={{ presentation: 'modal', headerShown: false, animation: 'slide_from_bottom' }} />
