@@ -171,6 +171,13 @@ function displayValue(value: unknown): string {
   return String(value);
 }
 
+/** A set time and "any time" can't both apply to the same day: keep the set times. */
+export function normalizeTimes(times: string[] | null | undefined): string[] {
+  const list = Array.from(new Set((times ?? []).filter(Boolean)));
+  const set = list.filter((t) => t !== 'any').sort();
+  return set.length ? set : ['any'];
+}
+
 function validateScheduleRule(rule: CreateCycleInput['scheduleRule']): string | null {
   const validTypes = ['daily', 'specific_days', 'times_per_week', 'every_x_days'];
   const validDays = new Set(['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday']);
@@ -262,6 +269,23 @@ function maintain(db: DbShape): boolean {
       ev.status = 'missed';
       ev.updatedAt = nowIso();
       changed = true;
+    }
+  }
+
+  // Repair schedules saved with both "any time" and a set time (older builds):
+  // keep the set time and rebuild that cycle's upcoming doses.
+  for (const rule of db.rules) {
+    const fixed = normalizeTimes(rule.injectionTimes);
+    if (sameList(rule.injectionTimes, fixed)) continue;
+    rule.injectionTimes = fixed;
+    changed = true;
+    const cycle = db.cycles.find((c) => c.id === rule.cycleId);
+    db.events = db.events.filter(
+      (e) => !(e.cycleId === rule.cycleId && e.status === 'scheduled' && new Date(e.scheduledAt) >= today),
+    );
+    if (cycle && cycle.status === 'active') {
+      const taken = new Set(db.events.filter((e) => e.cycleId === cycle.id).map((e) => e.scheduledAt));
+      db.events.push(...buildEvents(cycle, rule, today).filter((e) => !taken.has(e.scheduledAt)));
     }
   }
 
@@ -430,7 +454,7 @@ export async function createCycle(input: CreateCycleInput): Promise<CycleWithRul
       injectionsPerWeek: r.injectionsPerWeek ?? null,
       daysOfWeek: r.daysOfWeek ?? null,
       intervalDays: r.intervalDays ?? null,
-      injectionTimes: r.injectionTimes ?? ['any'],
+      injectionTimes: normalizeTimes(r.injectionTimes),
       timezone: r.timezone ?? 'local',
     };
     db.rules.push(rule);
@@ -523,7 +547,7 @@ export async function updateCycle(
       (existingRule.injectionsPerWeek ?? null) !== (scheduleRule.injectionsPerWeek ?? null) ||
       (existingRule.intervalDays ?? null) !== (scheduleRule.intervalDays ?? null) ||
       !sameList(existingRule.daysOfWeek, scheduleRule.daysOfWeek, true) ||
-      !sameList(existingRule.injectionTimes, scheduleRule.injectionTimes ?? ['any'])
+      !sameList(existingRule.injectionTimes, normalizeTimes(scheduleRule.injectionTimes))
     );
 
     let rule = existingRule;
@@ -533,7 +557,7 @@ export async function updateCycle(
         injectionsPerWeek: scheduleRule.injectionsPerWeek ?? null,
         daysOfWeek: scheduleRule.daysOfWeek ?? null,
         intervalDays: scheduleRule.intervalDays ?? null,
-        injectionTimes: scheduleRule.injectionTimes ?? ['any'],
+        injectionTimes: normalizeTimes(scheduleRule.injectionTimes),
         timezone: scheduleRule.timezone ?? 'local',
       };
       changes.push({ field: 'schedule', label: 'Schedule', prev: describeSchedule(existingRule), next: describeSchedule(values) });

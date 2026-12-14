@@ -28,6 +28,7 @@ import { SyringeGauge } from '@/components/SyringeGauge';
 import { TimePickerSheet, to12h } from '@/components/TimePickerSheet';
 import { DatePickerSheet, formatLongDate } from '@/components/DatePickerSheet';
 import { durationLabel } from '@/lib/lowSupply';
+import { normalizeTimes } from '@/services/localDb';
 import { findPeptide } from '@/constants/peptides';
 import { calculateDosage } from '@/services/dosageCalc';
 import { toLocalDateString, parseLocalDate } from '@/lib/schedule';
@@ -205,7 +206,7 @@ export default function AddCycleScreen() {
           setSelectedDays(rule.daysOfWeek ?? []);
           setTimesPerWeek(rule.injectionsPerWeek != null ? String(rule.injectionsPerWeek) : '3');
           setIntervalDays(rule.intervalDays != null ? String(rule.intervalDays) : '2');
-          setInjectionTimes(rule.injectionTimes?.length ? rule.injectionTimes : ['any']);
+          setInjectionTimes(normalizeTimes(rule.injectionTimes));
         }
       })
       .catch(() => {
