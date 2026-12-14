@@ -123,7 +123,14 @@ export default function TodayScreen() {
   const upcoming = events.filter((e) => e.status === 'scheduled' && startOfDay(new Date(e.scheduledAt)) > selected);
   const nextDay = upcoming.length ? startOfDay(new Date(upcoming[0].scheduledAt)) : null;
   const nextDayEvents = nextDay ? upcoming.filter((e) => sameDay(new Date(e.scheduledAt), nextDay)) : [];
-  const comingUp = upcoming.filter((e) => !(dayEvents.length === 0 && nextDay && sameDay(new Date(e.scheduledAt), nextDay))).slice(0, 3);
+  // Coming up: one row per peptide — its next dose — soonest first.
+  const nextDoseCardShown = dayEvents.length === 0 && !!nextDay;
+  const seenCycles = new Set<string>(nextDoseCardShown ? nextDayEvents.map((e) => e.cycleId) : []);
+  const comingUp = upcoming.filter((e) => {
+    if (seenCycles.has(e.cycleId)) return false;
+    seenCycles.add(e.cycleId);
+    return true;
+  }).slice(0, 5);
 
   // Reorder heads-up: overdue or due within 3 days.
   const soon = addDays(today, 3);

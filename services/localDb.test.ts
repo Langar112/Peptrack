@@ -156,6 +156,23 @@ describe('alternating-day schedules (competitor 1-star bug)', () => {
   });
 });
 
+describe('no duplicate doses', () => {
+  it('never has two doses for the same cycle at the same moment, through edits, pauses and new vials', async () => {
+    const c = await makeCycle({ customCompoundName: 'TRT', ongoing: true, durationWeeks: null, scheduleRule: { frequencyType: 'specific_days', daysOfWeek: ['monday', 'thursday'], injectionTimes: ['08:00'] } });
+    const [first] = await db.listEvents({ cycleId: c.id });
+    await db.completeEvent(first.id);
+    await db.updateCycle(c.id, { desiredDose: 120 });
+    await db.updateCycle(c.id, { scheduleRule: { frequencyType: 'specific_days', daysOfWeek: ['tuesday', 'friday'], injectionTimes: ['08:00'] } });
+    await db.setCycleStatus(c.id, 'paused');
+    await db.setCycleStatus(c.id, 'active');
+    await db.startNewVial(c.id);
+    await db.updateCycle(c.id, { color: 'rose' });
+    const events = await db.listEvents({ cycleId: c.id });
+    const keys = events.map((e) => e.scheduledAt);
+    expect(new Set(keys).size).toBe(keys.length);
+  });
+});
+
 describe('remembering your own dose', () => {
   it('returns your most recent setup for the same peptide, and nothing for a new one', async () => {
     await makeCycle({ desiredDose: 250 });
