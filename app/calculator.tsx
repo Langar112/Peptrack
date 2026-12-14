@@ -18,6 +18,8 @@ import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
 import { calculateDosage, type DosageResult } from '@/services/dosageCalc';
+import { SyringeGauge } from '@/components/SyringeGauge';
+import { sanityWarnings } from '@/lib/sanity';
 
 import { PEPTIDES as PRESETS } from '@/constants/peptides';
 import { CALCULATOR_ENABLED } from '@/constants/features';
@@ -30,61 +32,6 @@ const DOSE_UNITS = ['mcg', 'mg', 'IU'];
 function fmt(n: number, dec = 2): string {
   const s = n.toFixed(dec);
   return s.replace(/\.?0+$/, '');
-}
-function SyringeDiagram({ units, max, colors }: { units: number; max: 50 | 100; colors: any }) {
-  const pct = Math.min(Math.max(units / max, 0), 1);
-  const ticks = max === 100 ? [0, 20, 40, 60, 80, 100] : [0, 10, 20, 30, 40, 50];
-  return (
-    <View style={{ marginTop: 16, marginBottom: 4 }}>
-      <View style={{
-        flexDirection: 'row', alignItems: 'center',
-        height: 36, backgroundColor: colors.card,
-        borderRadius: 18, borderWidth: 1.5, borderColor: colors.border,
-        overflow: 'hidden', position: 'relative',
-      }}>
-        {/* Fill */}
-        <View style={{
-          position: 'absolute', left: 0, top: 0, bottom: 0,
-          width: `${pct * 100}%`,
-          backgroundColor: colors.primary + '30',
-          borderRightWidth: 2,
-          borderRightColor: colors.primary,
-        }} />
-        {/* Plunger marker */}
-        <View style={{
-          position: 'absolute',
-          left: `${pct * 100}%` as any,
-          top: 4, bottom: 4, width: 3,
-          backgroundColor: colors.primary,
-          borderRadius: 2,
-          marginLeft: -1,
-        }} />
-        {/* Tick labels */}
-        {ticks.map((t) => (
-          <View key={t} style={{
-            position: 'absolute',
-            left: `${(t / max) * 100}%` as any,
-            top: 0, bottom: 0,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
-            <View style={{ width: 1, height: 10, backgroundColor: colors.border }} />
-          </View>
-        ))}
-      </View>
-      {/* Labels row */}
-      <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 4 }}>
-        {ticks.map((t) => (
-          <Text key={t} style={{ fontSize: 10, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-            {t}
-          </Text>
-        ))}
-      </View>
-      <Text style={{ fontSize: 11, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, textAlign: 'center', marginTop: 2 }}>
-        units (0–{max})
-      </Text>
-    </View>
-  );
 }
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
@@ -246,7 +193,7 @@ export default function CalculatorScreen() {
           <Text style={s.label}>BAC Water Added</Text>
           <View style={s.inputWrapper}>
             <TextInput
-              style={[s.input, { flex: 1 }]}
+              style={[s.input, { flex: 1, borderWidth: 0, paddingHorizontal: 0, backgroundColor: 'transparent' }]}
               value={bacWater}
               onChangeText={(t) => { setBacWater(t); setResult(null); setError(''); }}
               placeholder="e.g. 2"
@@ -323,15 +270,9 @@ export default function CalculatorScreen() {
         {/* Result Card */}
         {result && (
           <View style={s.resultCard}>
-            {/* Primary result */}
-            <View style={s.primaryResult}>
-              <Text style={s.drawLabel}>Draw to</Text>
-              <Text style={s.drawValue}>{fmt(result.syringeUnits, 1)} units</Text>
-              <Text style={s.drawSub}>on a {syringeSize}-unit U-100 insulin syringe</Text>
-            </View>
-
-            {/* Syringe diagram */}
-            <SyringeDiagram units={result.syringeUnits} max={syringeSize} colors={colors} />
+            {/* Draw: number + syringe picture to match by eye */}
+            <Text style={s.drawLabel}>Draw to</Text>
+            <SyringeGauge units={result.syringeUnits} capacityUnits={syringeSize} />
 
             <View style={s.divider} />
 
@@ -360,7 +301,10 @@ export default function CalculatorScreen() {
             </View>
 
             {/* Warnings */}
-            {result.warnings.map((w, i) => (
+            {[...result.warnings, ...sanityWarnings({
+              vialAmount: parseFloat(vialAmount), vialUnit, bacWaterMl: parseFloat(bacWater),
+              desiredDose: parseFloat(desiredDose), doseUnit,
+            })].map((w, i) => (
               <View key={i} style={s.warningBox}>
                 <Feather name="alert-triangle" size={14} color={colors.warning} />
                 <Text style={s.warningText}>{w}</Text>
@@ -493,6 +437,7 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
       backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
       borderRadius: colors.radius, paddingHorizontal: 16, paddingVertical: 13,
       fontSize: 16, fontFamily: 'Inter_400Regular', color: colors.foreground,
+      minWidth: 0,
     },
     inputRow: { flexDirection: 'row', alignItems: 'center' },
     inputWrapper: {
@@ -504,7 +449,7 @@ function makeStyles(colors: ReturnType<typeof useColors>) {
     unitBtn: {
       flexDirection: 'row', alignItems: 'center', gap: 6,
       backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border,
-      borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: 13, minWidth: 80,
+      borderRadius: colors.radius, paddingHorizontal: 14, paddingVertical: 13, minWidth: 80, flexShrink: 0,
     },
     unitBtnText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
     syringeRow: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },

@@ -128,6 +128,34 @@ describe('cycles', () => {
   });
 });
 
+describe('alternating-day schedules (competitor 1-star bug)', () => {
+  it('one daily + two every-other-day on alternating days never collide, even after edits', async () => {
+    const tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate() + 1);
+    await makeCycle({ customCompoundName: 'Daily', ongoing: true, durationWeeks: null });
+    const b = await makeCycle({ customCompoundName: 'B', ongoing: true, durationWeeks: null, scheduleRule: { frequencyType: 'every_x_days', intervalDays: 2, injectionTimes: ['any'] } });
+    await makeCycle({ customCompoundName: 'C', ongoing: true, durationWeeks: null, startDate: toLocalDateString(tomorrow), scheduleRule: { frequencyType: 'every_x_days', intervalDays: 2, injectionTimes: ['any'] } });
+
+    const check = async () => {
+      const byDay = new Map<string, string[]>();
+      for (const e of await db.listEvents()) {
+        const day = toLocalDateString(new Date(e.scheduledAt));
+        byDay.set(day, [...(byDay.get(day) ?? []), e.customCompoundName ?? '']);
+      }
+      const days = [...byDay.keys()].sort().slice(0, 60);
+      for (const d of days.slice(1)) {
+        const names = byDay.get(d)!;
+        expect(names.filter((n) => n === 'Daily')).toHaveLength(1);
+        // exactly one of the alternating pair each day
+        expect(names.filter((n) => n === 'B' || n === 'C')).toHaveLength(1);
+      }
+    };
+    await check();
+    // Editing a dose mid-cycle must not shift B onto C's days
+    await db.updateCycle(b.id, { desiredDose: 500 });
+    await check();
+  });
+});
+
 describe('journal', () => {
   it('automatic entries cannot be edited or deleted; user notes can', async () => {
     await makeCycle();

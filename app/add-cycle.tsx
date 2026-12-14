@@ -22,7 +22,9 @@ import { useSettings } from '@/contexts/SettingsContext';
 import { DisclaimerModal } from '@/components/DisclaimerModal';
 import { CYCLE_COLORS, CYCLE_COLOR_FOREGROUND, type CycleColor } from '@/constants/colors';
 import { CALCULATOR_ENABLED } from '@/constants/features';
-import { notify } from '@/lib/confirm';
+import { confirm, notify } from '@/lib/confirm';
+import { sanityWarnings } from '@/lib/sanity';
+import { SyringeGauge } from '@/components/SyringeGauge';
 import { findPeptide } from '@/constants/peptides';
 import { calculateDosage } from '@/services/dosageCalc';
 import { toLocalDateString, parseLocalDate } from '@/lib/schedule';
@@ -263,6 +265,32 @@ export default function AddCycleScreen() {
     return null;
   };
 
+  // Validate, then warn about likely typos ("5000 mg?") before the summary/disclaimer.
+  const trySave = async () => {
+    const err = validate();
+    if (err) {
+      setValidationError(err);
+      notify('Missing Information', err);
+      return;
+    }
+    setValidationError(null);
+    const warnings = sanityWarnings({
+      vialAmount: parseFloat(vialAmount),
+      vialUnit,
+      bacWaterMl: parseFloat(bacWater),
+      desiredDose: parseFloat(desiredDose),
+      doseUnit,
+      syringeUnits: parseFloat(calculatedSyringeUnits),
+      syringeCapacityUnits: parseFloat(syringeSize) === 0.5 ? 50 : 100,
+    });
+    if (warnings.length) {
+      const go = await confirm('Double-check these numbers', warnings.join('\n\n'), 'They’re right', false);
+      if (!go) return;
+    }
+    if (!disclaimerAccepted) setShowDisclaimer(true);
+    else setShowSummary(true);
+  };
+
   const handleSave = async () => {
     const err = validate();
     if (err) {
@@ -362,16 +390,7 @@ export default function AddCycleScreen() {
         <Text style={[s.headerTitle, { color: colors.foreground }]}>
           {params.editId ? 'Edit Cycle' : 'New Cycle'}
         </Text>
-        <TouchableOpacity onPress={() => {
-          const err = validate();
-          if (err) {
-            setValidationError(err);
-            notify('Missing Information', err);
-            return;
-          }
-          setValidationError(null);
-          if (!disclaimerAccepted) { setShowDisclaimer(true); } else { setShowSummary(true); }
-        }}>
+        <TouchableOpacity onPress={trySave}>
           <Text style={[s.saveBtn, { color: colors.primary }]}>Save Cycle</Text>
         </TouchableOpacity>
       </View>
@@ -445,7 +464,13 @@ export default function AddCycleScreen() {
               <TextInput style={s.input} value={calculatedSyringeUnits} onChangeText={setCalculatedSyringeUnits} placeholder="Auto" placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" />
             </View>
           </View>
-        ) : (
+        ) : null}
+        {CALCULATOR_ENABLED && parseFloat(calculatedSyringeUnits) > 0 ? (
+          <View style={[s.field, { marginTop: -4 }]}>
+            <SyringeGauge units={parseFloat(calculatedSyringeUnits)} capacityUnits={parseFloat(syringeSize) === 0.5 ? 50 : 100} />
+          </View>
+        ) : null}
+        {CALCULATOR_ENABLED ? null : (
           <View style={s.field}>
             <Text style={s.label}>Syringe Units (optional)</Text>
             <TextInput style={s.input} value={calculatedSyringeUnits} onChangeText={setCalculatedSyringeUnits} placeholder="What you draw, e.g. 10" placeholderTextColor={colors.mutedForeground} keyboardType="decimal-pad" />
@@ -486,8 +511,9 @@ export default function AddCycleScreen() {
         </View>
 
         <View style={s.field}>
-          <Text style={s.label}>Start Date</Text>
+          <Text style={s.label}>First Dose On</Text>
           <TextInput style={s.input} value={startDate} onChangeText={setStartDate} placeholder="YYYY-MM-DD" placeholderTextColor={colors.mutedForeground} keyboardType="numbers-and-punctuation" />
+          <Text style={s.helper}>Every-X-days schedules count from this date. To alternate two peptides, start one a day later.</Text>
         </View>
 
         <View style={s.field}>
@@ -635,11 +661,7 @@ export default function AddCycleScreen() {
         {/* Save button */}
         <TouchableOpacity
           style={[s.saveButton, { backgroundColor: colors.primary }, isSaving && { opacity: 0.7 }]}
-          onPress={() => {
-            const err = validate();
-            if (err) { notify('Missing Information', err); return; }
-            if (!disclaimerAccepted) { setShowDisclaimer(true); } else { setShowSummary(true); }
-          }}
+          onPress={trySave}
           disabled={isSaving}
           activeOpacity={0.8}
         >
@@ -706,7 +728,7 @@ export default function AddCycleScreen() {
                    ? `${vialAmount || '—'} ${vialUnit} / ${bacWater || '—'} mL BAC water`
                    : 'Not provided',
                },
-              { label: 'Start Date', value: startDate },
+              { label: 'First Dose', value: startDate },
               { label: 'End Date', value: durationType === 'ongoing' ? 'Ongoing' : computedEndDate ?? '—' },
               { label: 'Schedule', value: freqType === 'daily' ? 'Every day' : freqType === 'specific_days' ? selectedDays.join(', ') : freqType === 'times_per_week' ? `${timesPerWeek}x/week (${selectedDays.join(', ')})` : `Every ${intervalDays} days` },
               { label: 'Time', value: injectionTimes.join(', ') },

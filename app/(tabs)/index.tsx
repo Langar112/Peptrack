@@ -1,14 +1,11 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
-  FlatList,
   Modal,
   Platform,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
@@ -17,609 +14,389 @@ import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useColors } from '@/hooks/useColors';
-import { api, subscribe, type InjectionEvent, type CycleWithRule } from '@/services/api';
-import { getCycleColor } from '@/constants/colors';
 import { useSettings } from '@/contexts/SettingsContext';
-import { parseLocalDate } from '@/lib/schedule';
-import { notify } from '@/lib/confirm';
+import { api, subscribe, type CycleWithRule, type InjectionEvent } from '@/services/api';
+import { getCycleColor } from '@/constants/colors';
+import { toLocalDateString } from '@/lib/schedule';
+import { INJECTION_SITES, suggestNextSite } from '@/lib/sites';
+import { confirm, notify } from '@/lib/confirm';
 
-const DAY_ABBR = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June',
-  'July', 'August', 'September', 'October', 'November', 'December'];
+/**
+ * Home: today's doses with one-tap logging, a week strip, reorder heads-up,
+ * what's coming up, and a first-run checklist. Full calendar is one tap away.
+ */
 
-function isSameDay(a: Date, b: Date) {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+type Ev = InjectionEvent & { cycleName?: string | null; customCompoundName?: string | null; cycleColor?: string | null };
+
+const DAY = 86_400_000;
+const startOfDay = (d: Date) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; };
+const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const sameDay = (a: Date, b: Date) => toLocalDateString(a) === toLocalDateString(b);
+const isAllDay = (iso: string) => { const d = new Date(iso); return d.getHours() === 0 && d.getMinutes() === 0; };
+const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const nameOf = (e: Ev) => e.cycleName || e.customCompoundName || 'Dose';
+const fmtShort = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+function relDay(d: Date, today: Date): string {
+  const diff = Math.round((startOfDay(d).getTime() - today.getTime()) / DAY);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Tomorrow';
+  if (diff > 1 && diff < 7) return d.toLocaleDateString(undefined, { weekday: 'short' });
+  return fmtShort(d);
 }
 
-function startOfMonth(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth(), 1);
+type Status = { label: string; tone: 'done' | 'late' | 'due' | 'missed' | 'muted' };
+
+function statusOf(e: Ev, now: Date): Status {
+  if (e.status === 'completed') return { label: 'Done', tone: 'done' };
+  if (e.status === 'skipped') return { label: 'Skipped', tone: 'muted' };
+  if (e.status === 'missed') return { label: 'Missed', tone: 'missed' };
+  const at = new Date(e.scheduledAt);
+  if (!sameDay(at, now)) return { label: at > now ? 'Scheduled' : 'Missed', tone: at > now ? 'muted' : 'missed' };
+  if (isAllDay(e.scheduledAt)) return { label: 'Due today', tone: 'due' };
+  return at <= now ? { label: `Late · ${fmtTime(e.scheduledAt)}`, tone: 'late' } : { label: `Due ${fmtTime(e.scheduledAt)}`, tone: 'due' };
 }
 
-function endOfMonth(d: Date) {
-  return new Date(d.getFullYear(), d.getMonth() + 1, 0);
-}
-
-function startOfWeek(d: Date, firstDay = 0) {
-  const day = d.getDay();
-  const diff = (day - firstDay + 7) % 7;
-  const s = new Date(d);
-  s.setDate(d.getDate() - diff);
-  s.setHours(0, 0, 0, 0);
-  return s;
-}
-
-function addDays(d: Date, n: number) {
-  const r = new Date(d);
-  r.setDate(r.getDate() + n);
-  return r;
-}
-
-/** Let the modal finish closing before navigating (RN removed InteractionManager). */
-function afterModalClose(fn: () => void) {
-  setTimeout(fn, 300);
-}
-
-function isAllDay(scheduledAt: string): boolean {
-  const d = new Date(scheduledAt);
-  return d.getHours() === 0 && d.getMinutes() === 0;
-}
-
-function weekOfCycle(scheduledAt: string, cycleStartDate: string): number {
-  const ev = new Date(scheduledAt);
-  const cy = parseLocalDate(cycleStartDate);
-  const diff = ev.getTime() - cy.getTime();
-  return Math.floor(diff / (7 * 24 * 60 * 60 * 1000)) + 1;
-}
-
-function statusColor(status: string, colors: any) {
-  switch (status) {
-    case 'completed': return colors.success;
-    case 'skipped': return colors.mutedForeground;
-    case 'missed': return colors.destructive;
-    default: return colors.primary;
-  }
-}
-
-function CycleDot({ color }: { color?: string | null }) {
-  return (
-    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: getCycleColor(color), marginRight: 4 }} />
-  );
-}
-
-function EventLabel({ event, colors }: { event: InjectionEvent; colors: any }) {
-  const name = event.cycleName || event.customCompoundName || 'Unknown';
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 2 }}>
-      <CycleDot color={event.cycleColor} />
-      <Text numberOfLines={1} style={{ fontSize: 10, fontFamily: 'Inter_500Medium', color: colors.foreground, flex: 1 }}>
-        {name} {event.plannedDose}{event.plannedDoseUnit}
-      </Text>
-    </View>
-  );
-}
-
-export default function CalendarScreen() {
+export default function TodayScreen() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { settings, updateSettings } = useSettings();
+  const topPad = Platform.OS === 'web' ? 12 : insets.top + 8;
 
-  const topPad = Platform.OS === 'web' ? 8 : insets.top;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const { settings } = useSettings();
-  const firstDay = settings.firstDayOfWeek === 'monday' ? 1 : 0;
-  const dayAbbr = firstDay === 1 ? [...DAY_ABBR.slice(1), DAY_ABBR[0]] : DAY_ABBR;
-
-  const [viewMode, setViewMode] = useState<'daily' | 'weekly' | 'monthly'>('monthly');
-  const [currentDate, setCurrentDate] = useState(new Date());
-  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
-  const [events, setEvents] = useState<InjectionEvent[]>([]);
+  const [events, setEvents] = useState<Ev[]>([]);
   const [cycles, setCycles] = useState<CycleWithRule[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [selectedEvent, setSelectedEvent] = useState<InjectionEvent | null>(null);
-  const [eventModal, setEventModal] = useState(false);
-  const [completing, setCompleting] = useState(false);
-  const [completeNote, setCompleteNote] = useState('');
-  const [completeSite, setCompleteSite] = useState('');
+  const [anyLogged, setAnyLogged] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [selected, setSelected] = useState(() => startOfDay(new Date()));
+  const [siteFor, setSiteFor] = useState<Ev | null>(null);
+  const [site, setSite] = useState<string>(INJECTION_SITES[0]);
+  const [suggested, setSuggested] = useState<string>(INJECTION_SITES[0]);
 
-  const openEditCycle = useCallback((id: string) => {
-    setEventModal(false);
-    afterModalClose(() => {
-      router.push({ pathname: '/add-cycle', params: { editId: id } });
-    });
-  }, [router]);
+  const today = startOfDay(new Date());
+  const now = new Date();
 
-  const fetchData = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      let fromDate: Date, toDate: Date;
-      if (viewMode === 'monthly') {
-        // Whole visible grid, including the spill-over days of adjacent months
-        fromDate = startOfWeek(startOfMonth(currentDate), firstDay);
-        toDate = addDays(fromDate, 42);
-      } else if (viewMode === 'weekly') {
-        fromDate = startOfWeek(currentDate, firstDay);
-        toDate = addDays(fromDate, 7);
-      } else {
-        fromDate = new Date(currentDate);
-        fromDate.setHours(0, 0, 0, 0);
-        toDate = addDays(fromDate, 1);
-      }
-      const [evRes, cyRes] = await Promise.all([
-        api.injectionEvents.list({ from: fromDate.toISOString(), to: new Date(toDate.getTime() - 1).toISOString() }),
+      const t = startOfDay(new Date());
+      const [ev, cy, all] = await Promise.all([
+        api.injectionEvents.list({ from: addDays(t, -3).toISOString(), to: addDays(t, 45).toISOString() }),
         api.cycles.list(),
+        api.injectionEvents.list(),
       ]);
-      setEvents(evRes.events);
-      setCycles(cyRes.cycles.filter((c) => c.status === 'active' || c.status === 'paused'));
-    } catch {
-      // storage read failures leave the last good data on screen
+      setEvents(ev.events as Ev[]);
+      setCycles(cy.cycles);
+      setAnyLogged(all.events.some((e) => e.status === 'completed'));
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
-  }, [currentDate, viewMode, firstDay]);
+  }, []);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useEffect(() => subscribe(load), [load]);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
-  useFocusEffect(useCallback(() => { fetchData(); }, [fetchData]));
-  useEffect(() => subscribe(fetchData), [fetchData]);
+  const onDay = useCallback(
+    (d: Date) => events.filter((e) => sameDay(new Date(e.scheduledAt), d)).sort((a, b) => a.scheduledAt.localeCompare(b.scheduledAt)),
+    [events],
+  );
 
-  const eventsOnDay = useCallback((date: Date) => {
-    return events.filter((e) => isSameDay(new Date(e.scheduledAt), date));
-  }, [events]);
+  // Week strip: 3 days back, today, 3 ahead.
+  const week = useMemo(() => {
+    return [-3, -2, -1, 0, 1, 2, 3].map((off) => {
+      const d = addDays(today, off);
+      const list = onDay(d);
+      const done = list.filter((e) => e.status === 'completed' || e.status === 'skipped').length;
+      let mark: 'none' | 'done' | 'missed' | 'progress' | 'future' = 'none';
+      if (list.length) {
+        if (off < 0) mark = list.some((e) => e.status === 'missed' || e.status === 'scheduled') ? 'missed' : 'done';
+        else if (off === 0) mark = done === list.length ? 'done' : 'progress';
+        else mark = 'future';
+      }
+      return { d, off, mark, done, total: list.length };
+    });
+  }, [today.getTime(), onDay]);
 
-  const handleMarkComplete = async () => {
-    if (!selectedEvent) return;
-    setCompleting(true);
+  const dayEvents = onDay(selected);
+  const viewingToday = sameDay(selected, today);
+  const doneCount = dayEvents.filter((e) => e.status === 'completed').length;
+
+  // Next dose (shown when nothing is due on the selected day).
+  const upcoming = events.filter((e) => e.status === 'scheduled' && startOfDay(new Date(e.scheduledAt)) > selected);
+  const nextDay = upcoming.length ? startOfDay(new Date(upcoming[0].scheduledAt)) : null;
+  const nextDayEvents = nextDay ? upcoming.filter((e) => sameDay(new Date(e.scheduledAt), nextDay)) : [];
+  const comingUp = upcoming.filter((e) => !(dayEvents.length === 0 && nextDay && sameDay(new Date(e.scheduledAt), nextDay))).slice(0, 3);
+
+  // Reorder heads-up: overdue or due within 3 days.
+  const soon = addDays(today, 3);
+  const reorders = cycles
+    .filter((c) => c.status === 'active' && c.vialTracking?.reorderBy && new Date(c.vialTracking.reorderBy) <= soon)
+    .sort((a, b) => (a.vialTracking!.reorderBy! < b.vialTracking!.reorderBy! ? -1 : 1))
+    .slice(0, 2);
+
+  // First-run checklist.
+  const steps = [
+    { label: 'Started', done: true },
+    { label: 'Add a cycle', done: cycles.length > 0 },
+    { label: 'Log first dose', done: anyLogged },
+  ];
+  const showChecklist = !settings.onboardingDismissed && !steps.every((s) => s.done);
+
+  const logNow = async (e: Ev, injectionSite?: string) => {
     try {
-      await api.injectionEvents.complete(selectedEvent.id, {
-        injectionSite: completeSite || undefined,
-        note: completeNote || undefined,
-      });
+      await api.injectionEvents.complete(e.id, injectionSite ? { injectionSite } : {});
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      setEventModal(false);
-      setSelectedEvent(null);
-      setCompleteNote('');
-      setCompleteSite('');
     } catch {
-      notify('Error', 'Failed to mark as completed. Please try again.');
-    } finally {
-      setCompleting(false);
+      notify('Error', 'Could not log that dose. Please try again.');
     }
   };
 
-  const handleMarkSkipped = async () => {
-    if (!selectedEvent) return;
-    try {
-      await api.injectionEvents.skip(selectedEvent.id);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-      setEventModal(false);
-      setSelectedEvent(null);
-    } catch {
-      notify('Error', 'Failed to mark as skipped.');
-    }
+  const onLog = async (e: Ev) => {
+    if (!settings.trackInjectionSites) return logNow(e);
+    const next = suggestNextSite(await api.injectionEvents.lastSite());
+    setSuggested(next);
+    setSite(next);
+    setSiteFor(e);
   };
 
-  const handleUndo = async () => {
-    if (!selectedEvent) return;
-    try {
-      await api.injectionEvents.undo(selectedEvent.id);
-      Haptics.selectionAsync();
-      setEventModal(false);
-      setSelectedEvent(null);
-    } catch {
-      notify('Error', 'Could not undo.');
-    }
-  };
-
-  const shift = (dir: 1 | -1) => {
-    if (viewMode === 'monthly') {
-      const d = new Date(currentDate.getFullYear(), currentDate.getMonth() + dir, 1);
-      setCurrentDate(d);
-    } else {
-      setCurrentDate(addDays(currentDate, viewMode === 'weekly' ? 7 * dir : dir));
-    }
-  };
-
-  const headerLabel = () => {
-    if (viewMode === 'monthly') return `${MONTH_NAMES[currentDate.getMonth()]} ${currentDate.getFullYear()}`;
-    if (viewMode === 'weekly') {
-      const ws = startOfWeek(currentDate, firstDay);
-      const we = addDays(ws, 6);
-      return `${ws.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${we.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-    }
-    return currentDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const onUndo = async (e: Ev) => {
+    if (!(await confirm('Undo this log?', `${nameOf(e)} goes back to not done.`, 'Undo'))) return;
+    await api.injectionEvents.undo(e.id);
+    Haptics.selectionAsync();
   };
 
   const s = makeStyles(colors);
-
-  // ── Monthly View ──────────────────────────────────────────────────────────
-  const renderMonthlyView = () => {
-    const monthStart = startOfMonth(currentDate);
-    const firstDayOfGrid = startOfWeek(monthStart, firstDay);
-    const days: Date[] = [];
-    for (let i = 0; i < 42; i++) days.push(addDays(firstDayOfGrid, i));
-
-    return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        {/* Day headers */}
-        <View style={{ flexDirection: 'row' }}>
-          {dayAbbr.map((d) => (
-            <View key={d} style={{ flex: 1, alignItems: 'center', paddingVertical: 8 }}>
-              <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground }}>{d}</Text>
-            </View>
-          ))}
-        </View>
-
-        {/* Calendar grid */}
-        {Array.from({ length: 6 }, (_, w) => (
-          <View key={w} style={{ flexDirection: 'row' }}>
-            {days.slice(w * 7, w * 7 + 7).map((d) => {
-              const dayEvents = eventsOnDay(d);
-              const hasEvents = dayEvents.length > 0;
-              const isToday = isSameDay(d, today);
-              const isSelected = selectedDate ? isSameDay(d, selectedDate) : false;
-              const isCurrentMonth = d.getMonth() === currentDate.getMonth();
-
-              // Determine dominant status colour for the day highlight
-              const hasCompleted = dayEvents.some((e) => e.status === 'completed');
-              const hasMissed = dayEvents.some((e) => e.status === 'missed');
-              const hasScheduled = dayEvents.some((e) => e.status === 'scheduled');
-              const dominantColor = hasCompleted
-                ? colors.success
-                : hasMissed
-                ? colors.destructive
-                : hasScheduled
-                ? colors.primary
-                : colors.mutedForeground;
-
-              return (
-                <TouchableOpacity
-                  key={d.toISOString()}
-                  style={[
-                    s.dayCell,
-                    hasEvents && !isSelected && { backgroundColor: dominantColor + '12' },
-                    isSelected && { backgroundColor: colors.primary + '22' },
-                    isToday && { borderColor: colors.primary, borderWidth: 1.5 },
-                  ]}
-                  onPress={() => setSelectedDate(isSelected ? null : d)}
-                  onLongPress={() => { setCurrentDate(d); setViewMode('daily'); }}
-                  activeOpacity={0.7}
-                >
-                  {/* Day number — circled on injection days */}
-                  <View style={[
-                    s.dayNumWrap,
-                    isToday && { backgroundColor: colors.primary },
-                    hasEvents && !isToday && { backgroundColor: dominantColor + '25' },
-                  ]}>
-                    <Text style={[
-                      s.dayNum,
-                      !isCurrentMonth && { color: colors.border },
-                      hasEvents && !isToday && { color: dominantColor, fontFamily: 'Inter_700Bold' },
-                      isToday && { color: colors.primaryForeground, fontFamily: 'Inter_700Bold' },
-                    ]}>
-                      {d.getDate()}
-                    </Text>
-                  </View>
-
-                  {/* Status dots — one per event (max 4) */}
-                  {hasEvents && (
-                    <View style={s.dotRow}>
-                      {dayEvents.slice(0, 4).map((ev) => (
-                        <View
-                          key={ev.id}
-                          style={[s.eventDot, { backgroundColor: getCycleColor(ev.cycleColor) }]}
-                        />
-                      ))}
-                      {dayEvents.length > 4 && (
-                        <Text style={{ fontSize: 8, color: colors.mutedForeground, lineHeight: 8 }}>+{dayEvents.length - 4}</Text>
-                      )}
-                    </View>
-                  )}
-                </TouchableOpacity>
-              );
-            })}
-          </View>
-        ))}
-
-        {/* Selected day detail */}
-        {selectedDate && (
-          <View style={s.dayDetail}>
-            <TouchableOpacity onPress={() => { setCurrentDate(selectedDate); setViewMode('daily'); }}>
-              <Text style={s.dayDetailTitle}>
-                {selectedDate.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}
-              </Text>
-            </TouchableOpacity>
-            {eventsOnDay(selectedDate).length === 0 ? (
-              <Text style={s.emptyDayText}>No injections scheduled</Text>
-            ) : (
-              eventsOnDay(selectedDate).map((ev) => (
-                <TouchableOpacity
-                  key={ev.id}
-                  style={s.eventCard}
-                  onPress={() => { setSelectedEvent(ev); setEventModal(true); }}
-                  activeOpacity={0.75}
-                >
-                  <EventDetailRow event={ev} colors={colors} />
-                </TouchableOpacity>
-              ))
-            )}
-          </View>
-        )}
-      </ScrollView>
-    );
-  };
-
-  // ── Weekly View ──────────────────────────────────────────────────────────
-  const renderWeeklyView = () => {
-    const weekStart = startOfWeek(currentDate, firstDay);
-    const weekDays = Array.from({ length: 7 }, (_, i) => addDays(weekStart, i));
-
-    return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 120 }}>
-        {weekDays.map((d) => {
-          const dayEvents = eventsOnDay(d);
-          const isToday = isSameDay(d, today);
-          return (
-            <View key={d.toISOString()} style={[s.weekDayRow, isToday && { backgroundColor: colors.primary + '08' }]}>
-              <View style={s.weekDayLabel}>
-                <Text style={[s.weekDayAbbr, isToday && { color: colors.primary }]}>
-                  {d.toLocaleDateString(undefined, { weekday: 'short' })}
-                </Text>
-                <View style={[s.weekDayNum, isToday && { backgroundColor: colors.primary }]}>
-                  <Text style={[s.weekDayNumText, isToday && { color: colors.primaryForeground }]}>
-                    {d.getDate()}
-                  </Text>
-                </View>
-              </View>
-              <View style={s.weekDayEvents}>
-                {dayEvents.length === 0 ? (
-                  <Text style={{ fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.border, paddingVertical: 12 }}>—</Text>
-                ) : (
-                  dayEvents.map((ev) => (
-                    <TouchableOpacity
-                      key={ev.id}
-                      style={s.weekEventCard}
-                      onPress={() => { setSelectedEvent(ev); setEventModal(true); }}
-                      activeOpacity={0.75}
-                    >
-                      <EventDetailRow event={ev} colors={colors} compact />
-                    </TouchableOpacity>
-                  ))
-                )}
-              </View>
-            </View>
-          );
-        })}
-      </ScrollView>
-    );
-  };
-
-  // ── Daily View ───────────────────────────────────────────────────────────
-  const renderDailyView = () => {
-    const dayEvents = eventsOnDay(currentDate);
-    const allDay = dayEvents.filter((e) => isAllDay(e.scheduledAt));
-    const timed = dayEvents.filter((e) => !isAllDay(e.scheduledAt));
-    const done = dayEvents.filter((e) => e.status === 'completed').length;
-    const renderList = (list: InjectionEvent[]) =>
-      list.map((ev) => (
-        <TouchableOpacity key={ev.id} style={s.eventCard} onPress={() => { setSelectedEvent(ev); setEventModal(true); }} activeOpacity={0.75}>
-          <EventDetailRow event={ev} colors={colors} />
-        </TouchableOpacity>
-      ));
-    return (
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
-        {dayEvents.length === 0 ? (
-          <View style={{ alignItems: 'center', paddingTop: 48 }}>
-            <Feather name="sun" size={36} color={colors.border} />
-            <Text style={[s.emptyDayText, { marginTop: 12 }]}>No injections this day</Text>
-          </View>
-        ) : (
-          <>
-            <Text style={[s.label, { marginBottom: 12 }]}>{done} of {dayEvents.length} done</Text>
-            {allDay.length ? <Text style={[s.label, { fontSize: 11, marginBottom: 8 }]}>Any time</Text> : null}
-            {renderList(allDay)}
-            {timed.length ? <Text style={[s.label, { fontSize: 11, marginVertical: 8 }]}>Scheduled</Text> : null}
-            {renderList(timed)}
-          </>
-        )}
-      </ScrollView>
-    );
-  };
+  const toneColor = (t: Status['tone']) =>
+    ({ done: colors.success, late: '#B45309', due: colors.primary, missed: colors.destructive, muted: colors.mutedForeground })[t];
 
   return (
     <View style={[s.container, { paddingTop: topPad }]}>
-      {/* Header */}
-      <View style={s.header}>
-        <View style={s.headerTop}>
-          <TouchableOpacity onPress={() => shift(-1)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Previous">
-            <Feather name="chevron-left" size={22} color={colors.foreground} />
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => { setCurrentDate(new Date()); setSelectedDate(null); }} accessibilityLabel="Jump to today">
-            <Text style={s.headerMonth}>{headerLabel()}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => shift(1)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }} accessibilityLabel="Next">
-            <Feather name="chevron-right" size={22} color={colors.foreground} />
-          </TouchableOpacity>
-        </View>
-
-        <View style={s.headerActions}>
-          <View style={[s.viewToggle, { backgroundColor: colors.muted }]}>
-            {(['daily', 'weekly', 'monthly'] as const).map((m) => (
-              <TouchableOpacity
-                key={m}
-                style={[s.viewToggleBtn, viewMode === m && { backgroundColor: colors.card }]}
-                onPress={() => { setViewMode(m); Haptics.selectionAsync(); }}
-              >
-                <Text style={[s.viewToggleTxt, viewMode === m && { color: colors.foreground, fontFamily: 'Inter_600SemiBold' }]}>
-                  {m === 'monthly' ? 'Month' : m === 'weekly' ? 'Week' : 'Day'}
-                </Text>
-              </TouchableOpacity>
-            ))}
+      <ScrollView contentContainerStyle={s.scroll} showsVerticalScrollIndicator={false}>
+        {/* Header */}
+        <View style={s.header}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.date}>{selected.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' })}</Text>
+            <TouchableOpacity disabled={viewingToday} onPress={() => setSelected(today)} accessibilityRole="button">
+              <Text style={s.title}>{viewingToday ? 'Today' : relDay(selected, today)}</Text>
+              {!viewingToday ? <Text style={s.backToday}>Back to today</Text> : null}
+            </TouchableOpacity>
           </View>
-
-          <TouchableOpacity style={[s.addBtn, { marginLeft: 8 }]} onPress={() => router.push('/select-peptide')} accessibilityLabel="Add cycle">
-            <Feather name="plus" size={18} color={colors.primaryForeground} />
-            <Text style={s.addBtnText}>Cycle</Text>
+          <TouchableOpacity style={s.monthBtn} onPress={() => router.push('/calendar')} accessibilityLabel="Month view">
+            <Feather name="calendar" size={17} color={colors.primary} />
+            <Text style={s.monthBtnText}>Month</Text>
           </TouchableOpacity>
+          {Platform.OS !== 'web' ? (
+            <TouchableOpacity style={s.iconBtn} onPress={() => router.push('/settings')} accessibilityLabel="Settings">
+              <Feather name="settings" size={19} color={colors.foreground} />
+            </TouchableOpacity>
+          ) : null}
         </View>
 
-        {/* Active cycles — tap to change any setting */}
-        {cycles.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, paddingBottom: 6 }}>
-            {cycles.map((c) => (
-              <TouchableOpacity
-                key={c.id}
-                style={[s.cycleChip, { borderColor: getCycleColor(c.color) + '80' }]}
-                onPress={() => openEditCycle(c.id)}
-                onLongPress={() => router.push(`/cycle/${c.id}`)}
-                accessibilityLabel={`Edit ${c.cycleName || c.customCompoundName}`}
-              >
-                <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: getCycleColor(c.color) }} />
-                <Text style={s.cycleChipText} numberOfLines={1}>{c.cycleName || c.customCompoundName}</Text>
-                {c.status === 'paused' ? <Feather name="pause" size={11} color={colors.warning} /> : null}
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-        ) : null}
-      </View>
-
-      {isLoading ? (
-        <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      ) : viewMode === 'monthly' ? renderMonthlyView() : viewMode === 'weekly' ? renderWeeklyView() : renderDailyView()}
-
-      {/* Event Detail Modal */}
-      <Modal visible={eventModal} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setEventModal(false)}>
-        {selectedEvent && (
-          <View style={[s.modal, { backgroundColor: colors.background }]}>
-            <View style={[s.modalHeader, { borderTopWidth: 4, borderTopColor: getCycleColor(selectedEvent.cycleColor) }]}>
-              <Text style={s.modalTitle}>Injection Details</Text>
-              <TouchableOpacity onPress={() => { setEventModal(false); setCompleteNote(''); setCompleteSite(''); }}>
-                <Feather name="x" size={22} color={colors.foreground} />
+        {/* First-run checklist */}
+        {showChecklist ? (
+          <View style={s.card}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+              <Text style={s.cardTitle}>Getting started</Text>
+              <TouchableOpacity onPress={() => updateSettings({ onboardingDismissed: true })} accessibilityLabel="Hide getting started" hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+                <Feather name="x" size={18} color={colors.mutedForeground} />
               </TouchableOpacity>
             </View>
-            <ScrollView contentContainerStyle={{ padding: 20, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
-              {/* Info rows */}
-              <View style={s.infoGrid}>
-                <InfoRow label="Compound" value={selectedEvent.cycleName || selectedEvent.customCompoundName || 'Unknown'} colors={colors} />
-                <InfoRow label="Planned Dose" value={`${selectedEvent.plannedDose} ${selectedEvent.plannedDoseUnit}`} colors={colors} />
-                {parseFloat(selectedEvent.plannedSyringeUnits) > 0 ? (
-                  <InfoRow label="Syringe Units" value={`${parseFloat(selectedEvent.plannedSyringeUnits).toFixed(1)} units`} colors={colors} />
-                ) : null}
-                <InfoRow label="Scheduled" value={new Date(selectedEvent.scheduledAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: isAllDay(selectedEvent.scheduledAt) ? undefined : 'short' })} colors={colors} />
-                {selectedEvent.cycleStartDate && (
-                  <InfoRow label="Cycle Week" value={`Week ${weekOfCycle(selectedEvent.scheduledAt, selectedEvent.cycleStartDate)}`} colors={colors} />
-                )}
-                <InfoRow label="Status" value={selectedEvent.status.charAt(0).toUpperCase() + selectedEvent.status.slice(1)} colors={colors} valueColor={statusColor(selectedEvent.status, colors)} />
-              </View>
-
-              {selectedEvent.status === 'scheduled' || selectedEvent.status === 'missed' ? (
-                <>
-                  <View style={s.divider} />
-                  <Text style={[s.label, { marginBottom: 12 }]}>Mark Completed</Text>
-
-                  <Text style={[s.label, { marginBottom: 6, fontSize: 11 }]}>Injection Site (optional)</Text>
-                  <View style={s.chipRow}>
-                    {['Abdomen', 'Thigh', 'Arm', 'Glute', 'Other'].map((site) => (
-                      <TouchableOpacity
-                        key={site}
-                        style={[s.siteChip, completeSite === site && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-                        onPress={() => setCompleteSite(completeSite === site ? '' : site)}
-                      >
-                        <Text style={[s.siteChipText, completeSite === site && { color: colors.primaryForeground }]}>{site}</Text>
-                      </TouchableOpacity>
-                    ))}
+            <View style={s.steps}>
+              {steps.map((st, i) => (
+                <View key={st.label} style={s.step}>
+                  <View style={[s.stepDot, st.done ? { backgroundColor: colors.success, borderColor: colors.success } : { borderColor: colors.primary }]}>
+                    {st.done ? <Feather name="check" size={13} color="#FFFFFF" /> : <Text style={{ color: colors.primary, fontSize: 12, fontFamily: 'Inter_700Bold' }}>{i + 1}</Text>}
                   </View>
+                  <Text style={[s.stepLabel, st.done && { color: colors.mutedForeground }]}>{st.label}</Text>
+                </View>
+              ))}
+            </View>
+            {!steps[1].done ? (
+              <TouchableOpacity style={s.primaryBtn} onPress={() => router.push('/select-peptide')}>
+                <Feather name="plus" size={18} color={colors.primaryForeground} />
+                <Text style={s.primaryBtnText}>Add your first cycle</Text>
+              </TouchableOpacity>
+            ) : (
+              <Text style={s.hint}>Tap <Text style={{ fontFamily: 'Inter_700Bold' }}>Log</Text> on a dose below when you take it.</Text>
+            )}
+          </View>
+        ) : null}
 
-                  <Text style={[s.label, { marginBottom: 6, fontSize: 11, marginTop: 12 }]}>Note (optional)</Text>
-                  <TextInput
-                    style={[s.textArea, { backgroundColor: colors.card, borderColor: colors.border, color: colors.foreground }]}
-                    value={completeNote}
-                    onChangeText={setCompleteNote}
-                    placeholder="Add a note..."
-                    placeholderTextColor={colors.mutedForeground}
-                    multiline
-                    numberOfLines={3}
-                    textAlignVertical="top"
-                  />
-
+        {/* Week strip */}
+        {cycles.length > 0 ? (
+          <View style={[s.card, { paddingHorizontal: 6, paddingVertical: 10 }]}>
+            <View style={s.week}>
+              {week.map((w) => {
+                const sel = sameDay(w.d, selected);
+                const isToday = w.off === 0;
+                return (
                   <TouchableOpacity
-                    style={[s.primaryBtn, { marginTop: 16 }, completing && { opacity: 0.7 }]}
-                    onPress={handleMarkComplete}
-                    disabled={completing}
+                    key={w.off}
+                    style={[s.dayCell, sel && { backgroundColor: colors.primary + '1A', borderColor: colors.primary }]}
+                    onPress={() => { setSelected(w.d); Haptics.selectionAsync(); }}
+                    accessibilityRole="button"
+                    accessibilityLabel={`${w.d.toDateString()}, ${w.total} doses`}
                   >
-                    {completing ? <ActivityIndicator color={colors.primaryForeground} /> : (
-                      <>
-                        <Feather name="check" size={18} color={colors.primaryForeground} />
-                        <Text style={s.primaryBtnText}>Mark Completed</Text>
-                      </>
+                    <Text style={[s.dayLabel, isToday && { color: colors.primary }]}>{w.d.toLocaleDateString(undefined, { weekday: 'short' }).slice(0, 3)}</Text>
+                    <Text style={[s.dayNum, isToday && { color: colors.primary, fontFamily: 'Inter_800ExtraBold' }]}>{w.d.getDate()}</Text>
+                    {w.mark === 'done' ? (
+                      <View style={[s.mark, { backgroundColor: colors.success }]}><Feather name="check" size={11} color="#FFFFFF" /></View>
+                    ) : w.mark === 'missed' ? (
+                      <View style={[s.mark, { backgroundColor: colors.destructive + '22' }]}><Text style={{ color: colors.destructive, fontSize: 12, fontFamily: 'Inter_800ExtraBold' }}>!</Text></View>
+                    ) : w.mark === 'progress' ? (
+                      <View style={[s.mark, { width: 30, backgroundColor: colors.primary + '22' }]}><Text style={{ color: colors.primary, fontSize: 10.5, fontFamily: 'Inter_800ExtraBold' }}>{w.done}/{w.total}</Text></View>
+                    ) : w.mark === 'future' ? (
+                      <View style={s.mark}><View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.mutedForeground }} /></View>
+                    ) : (
+                      <View style={s.mark} />
                     )}
                   </TouchableOpacity>
-
-                  <TouchableOpacity style={[s.secondaryBtn, { marginTop: 10 }]} onPress={handleMarkSkipped}>
-                    <Text style={s.secondaryBtnText}>Mark Skipped</Text>
-                  </TouchableOpacity>
-                </>
-              ) : (
-                <>
-                  {selectedEvent.injectionSite ? <InfoRow label="Site" value={selectedEvent.injectionSite} colors={colors} /> : null}
-                  {selectedEvent.note ? <InfoRow label="Note" value={selectedEvent.note} colors={colors} /> : null}
-                  <TouchableOpacity style={[s.secondaryBtn, { marginTop: 16 }]} onPress={handleUndo}>
-                    <Text style={s.secondaryBtnText}>Undo — mark not done</Text>
-                  </TouchableOpacity>
-                </>
-              )}
-
-              <View style={s.divider} />
-              <TouchableOpacity style={s.linkRow} onPress={() => openEditCycle(selectedEvent.cycleId)}>
-                <Feather name="sliders" size={16} color={colors.primary} />
-                <Text style={s.linkText}>Change cycle settings</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={s.linkRow}
-                onPress={() => { setEventModal(false); afterModalClose(() => router.push(`/cycle/${selectedEvent.cycleId}`)); }}
-              >
-                <Feather name="info" size={16} color={colors.primary} />
-                <Text style={s.linkText}>View cycle, vial & notes</Text>
-              </TouchableOpacity>
-            </ScrollView>
+                );
+              })}
+            </View>
           </View>
-        )}
+        ) : null}
+
+        {loading ? <ActivityIndicator color={colors.primary} style={{ marginTop: 30 }} /> : null}
+
+        {/* Doses for the selected day */}
+        {!loading && dayEvents.length > 0 ? (
+          <View style={{ gap: 10 }}>
+            <View style={s.sectionHead}>
+              <Text style={s.sectionTitle}>{viewingToday ? 'Due today' : selected < today ? 'That day' : 'Scheduled'}</Text>
+              <Text style={s.sectionMeta}>{doneCount} of {dayEvents.length} done</Text>
+            </View>
+            {dayEvents.map((e) => {
+              const st = statusOf(e, now);
+              const color = getCycleColor(e.cycleColor);
+              const done = e.status === 'completed';
+              const units = parseFloat(e.plannedSyringeUnits);
+              const canLog = e.status === 'scheduled' ? startOfDay(new Date(e.scheduledAt)) <= today : e.status === 'missed';
+              return (
+                <View key={e.id} style={[s.doseCard, { borderLeftColor: color }, done && { backgroundColor: colors.success + '0D', borderColor: colors.success + '55' }]}>
+                  <TouchableOpacity style={s.doseBlock} onPress={() => router.push(`/cycle/${e.cycleId}`)} accessibilityLabel={`Open ${nameOf(e)}`}>
+                    <Text style={[s.doseVal, done && { opacity: 0.6 }]} numberOfLines={1} adjustsFontSizeToFit>{e.plannedDose}</Text>
+                    <Text style={s.doseUnits}>{e.plannedDoseUnit}{units > 0 ? ` · ${Math.round(units * 10) / 10}u` : ''}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={{ flex: 1, minWidth: 0 }} onPress={() => router.push(`/cycle/${e.cycleId}`)}>
+                    <Text style={s.doseName} numberOfLines={1}>{nameOf(e)}</Text>
+                    <View style={[s.badge, { backgroundColor: toneColor(st.tone) + '1F' }]}>
+                      <Text style={[s.badgeText, { color: toneColor(st.tone) }]}>
+                        {done && e.completedAt ? `Done · ${fmtTime(e.completedAt)}` : st.label}
+                      </Text>
+                    </View>
+                    {done && e.injectionSite ? <Text style={s.siteText}>{e.injectionSite}</Text> : null}
+                  </TouchableOpacity>
+                  {done ? (
+                    <TouchableOpacity style={[s.logBtn, s.logBtnDone]} onPress={() => onUndo(e)} accessibilityLabel={`Undo ${nameOf(e)}`}>
+                      <Feather name="check" size={22} color={colors.success} />
+                    </TouchableOpacity>
+                  ) : canLog ? (
+                    <TouchableOpacity style={s.logBtn} onPress={() => onLog(e)} accessibilityLabel={`Log ${nameOf(e)} ${e.plannedDose} ${e.plannedDoseUnit}`}>
+                      <MaterialCommunityIcons name="needle" size={20} color={colors.primaryForeground} />
+                      <Text style={s.logBtnText}>{e.status === 'missed' ? 'Late' : 'Log'}</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
+        {/* Nothing due: next dose countdown */}
+        {!loading && dayEvents.length === 0 && cycles.length > 0 ? (
+          nextDay ? (
+            <View style={s.card}>
+              <Text style={s.nextLabel}>{viewingToday ? 'Nothing due today' : 'Nothing scheduled this day'}</Text>
+              <Text style={s.nextBig}>
+                {Math.round((nextDay.getTime() - selected.getTime()) / DAY) === 1 ? 'Next dose tomorrow' : `Next dose in ${Math.round((nextDay.getTime() - selected.getTime()) / DAY)} days`}
+              </Text>
+              <Text style={s.nextDate}>{nextDay.toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' })}</Text>
+              {nextDayEvents.map((e) => (
+                <View key={e.id} style={s.upRow}>
+                  <View style={[s.dot, { backgroundColor: getCycleColor(e.cycleColor) }]} />
+                  <Text style={s.upName}>{nameOf(e)} · {e.plannedDose} {e.plannedDoseUnit}</Text>
+                  {!isAllDay(e.scheduledAt) ? <Text style={s.upWhen}>{fmtTime(e.scheduledAt)}</Text> : null}
+                </View>
+              ))}
+            </View>
+          ) : (
+            <View style={s.card}>
+              <Text style={s.nextLabel}>Nothing scheduled</Text>
+              <Text style={s.hint}>All your cycles are paused or finished.</Text>
+            </View>
+          )
+        ) : null}
+
+        {/* Reorder heads-up */}
+        {reorders.map((c) => {
+          const vt = c.vialTracking!;
+          const pct = vt.totalDoses > 0 ? Math.max(0.04, Math.min(1, vt.remainingDoses / vt.totalDoses)) : 0;
+          const overdue = new Date(vt.reorderBy!) <= today;
+          return (
+            <TouchableOpacity key={c.id} style={s.reorder} onPress={() => router.push(`/cycle/${c.id}`)} activeOpacity={0.85}>
+              <View style={s.vial} accessibilityElementsHidden>
+                <View style={[s.vialFill, { height: `${pct * 100}%` }]} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={s.reorderTitle}>
+                  {overdue ? `Reorder ${c.cycleName || c.customCompoundName} now` : `Reorder ${c.cycleName || c.customCompoundName} by ${fmtShort(new Date(vt.reorderBy!))}`}
+                </Text>
+                <Text style={s.reorderSub}>
+                  {vt.remainingDoses} {vt.remainingDoses === 1 ? 'dose' : 'doses'} left{vt.runOutDate ? ` · runs out ${fmtShort(new Date(vt.runOutDate))}` : ''}
+                </Text>
+              </View>
+              <Feather name="chevron-right" size={18} color="#9A3412" />
+            </TouchableOpacity>
+          );
+        })}
+
+        {/* Coming up */}
+        {comingUp.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Text style={s.sectionTitle}>Coming up</Text>
+            <View style={[s.card, { padding: 0 }]}>
+              {comingUp.map((e, i) => (
+                <TouchableOpacity key={e.id} style={[s.upRow, { paddingHorizontal: 14, paddingVertical: 12, marginTop: 0 }, i < comingUp.length - 1 && { borderBottomWidth: 1, borderBottomColor: colors.border }]} onPress={() => router.push(`/cycle/${e.cycleId}`)}>
+                  <View style={[s.dot, { backgroundColor: getCycleColor(e.cycleColor) }]} />
+                  <Text style={s.upName} numberOfLines={1}>{nameOf(e)} · {e.plannedDose} {e.plannedDoseUnit}</Text>
+                  <Text style={s.upWhen}>{relDay(new Date(e.scheduledAt), today)}{isAllDay(e.scheduledAt) ? '' : ` ${fmtTime(e.scheduledAt)}`}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      {/* Injection site picker (only when site tracking is on) */}
+      <Modal visible={!!siteFor} transparent animationType="slide" onRequestClose={() => setSiteFor(null)}>
+        <View style={s.sheetBackdrop}>
+          <View style={[s.sheet, { paddingBottom: insets.bottom + 20 }]}>
+            <Text style={s.sheetTitle}>Where did you inject?</Text>
+            <Text style={s.hint}>Suggested next: {suggested}</Text>
+            <View style={s.siteGrid}>
+              {INJECTION_SITES.map((opt) => (
+                <TouchableOpacity
+                  key={opt}
+                  style={[s.siteChip, site === opt && { backgroundColor: colors.primary, borderColor: colors.primary }]}
+                  onPress={() => setSite(opt)}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected: site === opt }}
+                >
+                  <Text style={[s.siteChipText, site === opt && { color: colors.primaryForeground }]}>{opt}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <TouchableOpacity
+              style={s.primaryBtn}
+              onPress={async () => { const e = siteFor!; setSiteFor(null); await logNow(e, site); }}
+            >
+              <Text style={s.primaryBtnText}>Log dose</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={{ alignItems: 'center', paddingVertical: 12 }} onPress={() => setSiteFor(null)}>
+              <Text style={{ color: colors.mutedForeground, fontFamily: 'Inter_600SemiBold', fontSize: 15 }}>Cancel</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
       </Modal>
-
-    </View>
-  );
-}
-
-function InfoRow({ label, value, colors, valueColor }: { label: string; value: string; colors: any; valueColor?: string }) {
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
-      <Text style={{ fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>{label}</Text>
-      <Text style={{ fontSize: 14, fontFamily: 'Inter_600SemiBold', color: valueColor ?? colors.foreground, maxWidth: '60%', textAlign: 'right' }}>{value}</Text>
-    </View>
-  );
-}
-
-function EventDetailRow({ event, colors, compact = false }: { event: InjectionEvent; colors: any; compact?: boolean }) {
-  const name = event.cycleName || event.customCompoundName || 'Unknown';
-  const cycleColor = getCycleColor(event.cycleColor);
-  const status = statusColor(event.status, colors);
-  const t = isAllDay(event.scheduledAt) ? null : new Date(event.scheduledAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-  const units = parseFloat(event.plannedSyringeUnits);
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      <View style={{ width: 3, borderRadius: 2, backgroundColor: cycleColor, alignSelf: 'stretch', minHeight: 32 }} />
-      <View style={{ flex: 1 }}>
-        <Text style={{ fontSize: compact ? 13 : 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground }}>{name}</Text>
-        <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: colors.mutedForeground }}>
-          {event.plannedDose} {event.plannedDoseUnit}{units > 0 ? ` · ${units.toFixed(1)}u` : ''}{t ? ` · ${t}` : ''}
-        </Text>
-        {!compact && (
-          <View style={{ alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 10, backgroundColor: status + '20' }}>
-            <Text style={{ fontSize: 11, fontFamily: 'Inter_600SemiBold', color: status }}>{event.status}</Text>
-          </View>
-        )}
-      </View>
     </View>
   );
 }
@@ -627,52 +404,59 @@ function EventDetailRow({ event, colors, compact = false }: { event: InjectionEv
 function makeStyles(colors: ReturnType<typeof useColors>) {
   return StyleSheet.create({
     container: { flex: 1, backgroundColor: colors.background },
-    header: { paddingHorizontal: 16, paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
-    headerTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-    headerMonth: { fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.foreground },
-    headerActions: { flexDirection: 'row', alignItems: 'center', marginBottom: 8 },
-    viewToggle: { flexDirection: 'row', borderRadius: 8, padding: 2, flex: 1 },
-    viewToggleBtn: { flex: 1, paddingVertical: 6, borderRadius: 6, alignItems: 'center' },
-    viewToggleTxt: { fontSize: 13, fontFamily: 'Inter_500Medium', color: colors.mutedForeground },
-    iconBtn: { width: 36, height: 36, borderRadius: 8, backgroundColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
-    addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.primary, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 7 },
-    addBtnText: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.primaryForeground },
-    dayCell: { flex: 1, minHeight: 72, borderWidth: 0.5, borderColor: colors.border + '40', padding: 4, alignItems: 'center' },
-    dayNumWrap: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-    dayNum: { fontSize: 13, fontFamily: 'Inter_500Medium', color: colors.foreground },
-    dotRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 3 },
-    eventDot: { width: 7, height: 7, borderRadius: 3.5 },
-    dayDetail: { backgroundColor: colors.card, margin: 12, borderRadius: colors.radius, borderWidth: 1, borderColor: colors.border, padding: 16 },
-    dayDetailTitle: { fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground, marginBottom: 12 },
-    emptyDayText: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground },
-    eventCard: { backgroundColor: colors.muted, borderRadius: colors.radius - 4, padding: 12, marginBottom: 8 },
-    weekDayRow: { flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border, minHeight: 64 },
-    weekDayLabel: { width: 56, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 12, paddingLeft: 8 },
-    weekDayAbbr: { fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground, textTransform: 'uppercase' },
-    weekDayNum: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center', marginTop: 4 },
-    weekDayNumText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.foreground },
-    weekDayEvents: { flex: 1, padding: 8, gap: 6 },
-    weekEventCard: { backgroundColor: colors.muted, borderRadius: colors.radius - 6, padding: 10 },
-    // modals
-    modal: { flex: 1, paddingTop: 20 },
-    modalHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingBottom: 16, borderBottomWidth: 1, borderBottomColor: colors.border },
-    modalTitle: { fontSize: 20, fontFamily: 'Inter_700Bold', color: colors.foreground },
-    infoGrid: { marginBottom: 8 },
-    divider: { height: 1, backgroundColor: colors.border, marginVertical: 16 },
-    label: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground, textTransform: 'uppercase', letterSpacing: 0.8 },
-    chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-    siteChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card },
-    siteChipText: { fontSize: 13, fontFamily: 'Inter_500Medium', color: colors.foreground },
-    textArea: { borderWidth: 1, borderRadius: colors.radius, paddingHorizontal: 14, paddingTop: 12, paddingBottom: 12, fontSize: 15, fontFamily: 'Inter_400Regular', minHeight: 80, textAlignVertical: 'top' },
-    headerTitle: { fontSize: 28, fontFamily: 'Inter_700Bold', color: colors.foreground, letterSpacing: -0.5 },
-    subtitle: { fontSize: 14, fontFamily: 'Inter_400Regular', color: colors.mutedForeground },
-    primaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.primary, borderRadius: colors.radius, paddingVertical: 14, paddingHorizontal: 24 },
-    primaryBtnText: { fontSize: 15, fontFamily: 'Inter_700Bold', color: colors.primaryForeground },
-    secondaryBtn: { alignItems: 'center', justifyContent: 'center', borderRadius: colors.radius, paddingVertical: 14, borderWidth: 1, borderColor: colors.border },
-    secondaryBtnText: { fontSize: 15, fontFamily: 'Inter_500Medium', color: colors.foreground },
-    cycleChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14, borderWidth: 1, backgroundColor: colors.card, maxWidth: 180 },
-    cycleChipText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.foreground, flexShrink: 1 },
-    linkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12 },
-    linkText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: colors.primary },
+    scroll: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 120, gap: 16 },
+    header: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    date: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground },
+    title: { fontSize: 30, fontFamily: 'Inter_800ExtraBold', color: colors.foreground, letterSpacing: -0.6, marginTop: 2 },
+    backToday: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.primary, marginTop: 2 },
+    monthBtn: { height: 44, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: colors.primary, backgroundColor: colors.primary + '14', flexDirection: 'row', alignItems: 'center', gap: 7 },
+    monthBtnText: { fontSize: 14, fontFamily: 'Inter_700Bold', color: colors.primary },
+    iconBtn: { width: 44, height: 44, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, alignItems: 'center', justifyContent: 'center' },
+    card: { backgroundColor: colors.card, borderRadius: 18, borderWidth: 1, borderColor: colors.border, padding: 16 },
+    cardTitle: { fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground },
+    steps: { flexDirection: 'row', justifyContent: 'space-between', marginVertical: 14 },
+    step: { alignItems: 'center', gap: 6, flex: 1 },
+    stepDot: { width: 26, height: 26, borderRadius: 13, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
+    stepLabel: { fontSize: 12.5, fontFamily: 'Inter_600SemiBold', color: colors.foreground, textAlign: 'center' },
+    hint: { fontSize: 13, fontFamily: 'Inter_400Regular', color: colors.mutedForeground, lineHeight: 18 },
+    primaryBtn: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors.primary, borderRadius: 14, paddingVertical: 14, marginTop: 4 },
+    primaryBtnText: { fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.primaryForeground },
+    week: { flexDirection: 'row' },
+    dayCell: { flex: 1, alignItems: 'center', gap: 4, paddingVertical: 6, borderRadius: 12, borderWidth: 1.5, borderColor: 'transparent', minHeight: 44 },
+    dayLabel: { fontSize: 11, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground },
+    dayNum: { fontSize: 17, fontFamily: 'Inter_600SemiBold', color: colors.foreground },
+    mark: { height: 20, minWidth: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+    sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between' },
+    sectionTitle: { fontSize: 17, fontFamily: 'Inter_700Bold', color: colors.foreground },
+    sectionMeta: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground },
+    doseCard: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.card, borderRadius: 16, borderWidth: 1, borderColor: colors.border, borderLeftWidth: 6, padding: 10, paddingLeft: 12, minHeight: 78 },
+    doseBlock: { width: 72, alignItems: 'center', justifyContent: 'center', paddingRight: 10, borderRightWidth: 1, borderRightColor: colors.border, alignSelf: 'stretch' },
+    doseVal: { fontSize: 19, fontFamily: 'Inter_800ExtraBold', color: colors.foreground, textAlign: 'center' },
+    doseUnits: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground, marginTop: 2 },
+    doseName: { fontSize: 16, fontFamily: 'Inter_700Bold', color: colors.foreground },
+    badge: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8, marginTop: 5 },
+    badgeText: { fontSize: 12, fontFamily: 'Inter_700Bold' },
+    siteText: { fontSize: 12, fontFamily: 'Inter_500Medium', color: colors.mutedForeground, marginTop: 4 },
+    logBtn: { width: 58, height: 58, borderRadius: 29, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', gap: 1 },
+    logBtnDone: { backgroundColor: colors.success + '1F', borderWidth: 2, borderColor: colors.success },
+    logBtnText: { fontSize: 11, fontFamily: 'Inter_700Bold', color: colors.primaryForeground },
+    nextLabel: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground },
+    nextBig: { fontSize: 26, fontFamily: 'Inter_800ExtraBold', color: colors.foreground, marginTop: 4, letterSpacing: -0.4 },
+    nextDate: { fontSize: 14, fontFamily: 'Inter_500Medium', color: colors.mutedForeground, marginTop: 2, marginBottom: 6 },
+    upRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+    dot: { width: 10, height: 10, borderRadius: 5 },
+    upName: { flex: 1, fontSize: 14, fontFamily: 'Inter_600SemiBold', color: colors.foreground },
+    upWhen: { fontSize: 13, fontFamily: 'Inter_600SemiBold', color: colors.mutedForeground },
+    reorder: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FED7AA', borderRadius: 16, padding: 12 },
+    vial: { width: 24, height: 42, borderRadius: 6, borderWidth: 2, borderColor: '#C2410C', backgroundColor: '#FFFFFF', overflow: 'hidden', justifyContent: 'flex-end' },
+    vialFill: { backgroundColor: '#F97316', width: '100%' },
+    reorderTitle: { fontSize: 14, fontFamily: 'Inter_700Bold', color: '#7C2D12' },
+    reorderSub: { fontSize: 12.5, fontFamily: 'Inter_500Medium', color: '#9A3412', marginTop: 2 },
+    sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)', justifyContent: 'flex-end' },
+    sheet: { backgroundColor: colors.background, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, gap: 10 },
+    sheetTitle: { fontSize: 19, fontFamily: 'Inter_700Bold', color: colors.foreground },
+    siteGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginVertical: 6 },
+    siteChip: { paddingHorizontal: 12, paddingVertical: 10, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card, minHeight: 40 },
+    siteChipText: { fontSize: 14, fontFamily: 'Inter_500Medium', color: colors.foreground },
   });
 }

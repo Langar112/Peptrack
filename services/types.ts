@@ -21,6 +21,10 @@ export interface UserSettings {
   reorderLeadDays: number;
   /** Hour (0-23) to send reminders for injections with no set time. */
   anyTimeReminderHour: number;
+  /** Optional: ask for (and suggest) an injection site when logging. */
+  trackInjectionSites: boolean;
+  /** Hide the first-run checklist on the home screen. */
+  onboardingDismissed: boolean;
 }
 
 export interface PeptideCatalogItem {

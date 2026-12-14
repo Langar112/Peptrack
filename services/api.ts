@@ -48,6 +48,7 @@ export const api = {
     complete: async (id: string, data?: CompleteEventInput) => ({ event: await db.completeEvent(id, data) }),
     skip: async (id: string, note?: string) => ({ event: await db.skipEvent(id, note) }),
     undo: async (id: string) => ({ event: await db.undoEvent(id) }),
+    lastSite: () => db.lastInjectionSite(),
   },
 
   journal: {

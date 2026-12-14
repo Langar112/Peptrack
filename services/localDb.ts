@@ -80,6 +80,8 @@ export const DEFAULT_SETTINGS: UserSettings = {
   disclaimerAccepted: false,
   reorderLeadDays: 7,
   anyTimeReminderHour: 9,
+  trackInjectionSites: false,
+  onboardingDismissed: false,
 };
 
 function emptyDb(): DbShape {
@@ -684,6 +686,15 @@ export async function undoEvent(id: string) {
     ev.updatedAt = nowIso();
     return withCycleInfo(db, ev);
   });
+}
+
+/** Most recent injection site the user logged (for rotation suggestions). */
+export async function lastInjectionSite(): Promise<string | null> {
+  const db = await load();
+  const last = db.events
+    .filter((e) => e.status === 'completed' && e.injectionSite)
+    .sort((a, b) => (b.completedAt ?? '').localeCompare(a.completedAt ?? ''))[0];
+  return last?.injectionSite ?? null;
 }
 
 // ─── Journal ─────────────────────────────────────────────────────────────────

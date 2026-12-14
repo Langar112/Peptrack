@@ -4,6 +4,7 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TouchableOpacity,
   View,
@@ -118,6 +119,28 @@ export default function SettingsScreen() {
               </View>
               {busy === 'import' ? <ActivityIndicator color={colors.primary} /> : <Feather name="chevron-right" size={16} color={colors.mutedForeground} />}
             </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* Logging */}
+        <View style={s.section}>
+          <Text style={s.sectionTitle}>Logging</Text>
+          <View style={s.card}>
+            <View style={[s.cardRow, { borderBottomWidth: 0 }]}>
+              <View style={[s.rowLeft, { flex: 1, paddingRight: 12 }]}>
+                <Feather name="target" size={18} color={colors.mutedForeground} />
+                <View style={{ flex: 1 }}>
+                  <Text style={s.rowLabel}>Track injection sites</Text>
+                  <Text style={s.hint}>When on, logging a dose asks where and suggests the next spot in your rotation.</Text>
+                </View>
+              </View>
+              <Switch
+                value={settings.trackInjectionSites}
+                onValueChange={(v) => set({ trackInjectionSites: v })}
+                trackColor={{ true: colors.primary, false: colors.border }}
+                accessibilityLabel="Track injection sites"
+              />
+            </View>
           </View>
         </View>
 
